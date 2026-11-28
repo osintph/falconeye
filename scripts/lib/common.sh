@@ -951,14 +951,39 @@ fe_check_page_version() {
         return 0
     fi
     for needle in "/static/app.js?v=$expected" "/static/style.css?v=$expected" \
+                  "/static/casefile.js?v=$expected" "/static/counterparty.js?v=$expected" \
                   "\"softwareVersion\": \"$expected\""; do
         if [[ "$body" != *"$needle"* ]]; then
             fe_warn "$FE_PAGE_URL does not contain $needle (a version bump spot in app/static/index.html was missed)"
             missing=1
         fi
     done
-    [[ "$missing" == 0 ]] && fe_ok "$FE_PAGE_URL carries $expected (JSON-LD and both asset query strings)"
+    [[ "$missing" == 0 ]] && fe_ok "$FE_PAGE_URL carries $expected (JSON-LD and every asset query string)"
     return 0
+}
+
+# v3.40.0: Case File time-stamps are built and verified on the server with
+# pyasn1-modules and cryptography, against the TSA certificates vendored in
+# app/case/data. Prove both venvs can import them and read the certificates, so
+# a missing dependency fails the upgrade here instead of the first time-stamp.
+# Nothing is sent to the time-stamp authority by this check.
+fe_check_case_file() {
+    if [[ "$DRY_RUN" == "true" ]]; then
+        fe_say "[dry-run] would check the Case File time-stamp dependencies in each venv"
+        return 0
+    fi
+    local py
+    for py in "$FE_VENV/bin/python" "$FE_MCP_VENV/bin/python"; do
+        [[ -x "$py" ]] || continue
+        if ! fe_as_service_user env -C "$FE_APP_SRC" "$py" -c \
+                'from app.case import tsa; import pyasn1_modules.rfc3161; c = tsa.certificates(); assert c["cacert_pem"] and c["tsa_crt_pem"]' \
+                >/dev/null 2>&1; then
+            fe_warn "Case File time-stamp dependencies are missing in ${py%/bin/python}"
+            printf '  Repair: sudo %s -m pip install -r %s/requirements.txt\n' "$py" "$FE_APP_SRC" >&2
+            exit 1
+        fi
+    done
+    fe_ok "Case File time-stamp dependencies present (pyasn1-modules, cryptography, TSA certificates)"
 }
 
 # set -e aborts on the first failure, which is right, but an operator staring at

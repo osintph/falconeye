@@ -39,6 +39,7 @@ from app.routers import (
     qr_analyzer,
     script_decoder,
     url_expander,
+    counterparty,
 )
 
 EXPECTED = {
@@ -52,6 +53,7 @@ EXPECTED = {
     "route_map": routemap_routes.analyze,
     "asm_discover": asm.mcp_discover,
     "phishing_hunt": hunt.mcp_hunt,
+    "counterparty_check": counterparty.counterparty_check,
 }
 
 # Tabs that answer questions about a person rather than about an indicator. Out

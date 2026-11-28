@@ -245,6 +245,10 @@ def parse_rdap(rdap_raw: dict | None) -> dict | None:
         "status": rdap_raw.get("status", []),
         "nameservers": [],
         "events": {},
+        # Every event in server order (v3.40.0). The dict above keeps one date per
+        # action, so a second transfer would overwrite the first; Counterparty
+        # Check needs them all. Additive: no existing caller reads this key.
+        "event_list": [],
         "registrar": None,
         "registrant": None,
         "abuse_contact": None,
@@ -261,6 +265,8 @@ def parse_rdap(rdap_raw: dict | None) -> dict | None:
         date = event.get("eventDate")
         if action and date:
             result["events"][action] = date
+            result["event_list"].append({"action": action, "date": date,
+                                         "actor": event.get("eventActor")})
 
     # Entities (registrar, registrant, abuse contact)
     for entity in rdap_raw.get("entities", []):

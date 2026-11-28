@@ -1,8 +1,8 @@
 # FalconEye
 
-**Free, self-hosted OSINT investigator's toolkit.** 19 investigative tabs in one interface: crypto wallet tracing, phishing kit fingerprinting, domain intelligence, Telegram OSINT, IP reputation, email header forensics with LLM-powered scam detection, Google dork generation, suspicious script deobfuscation, URL expansion and redirect chain analysis, QR code decoding, company dossiers, reverse image search, username enumeration across 965 platforms, Have I Been Pwned breach checks, global + PH/SEA ransomware victim tracking, attack surface management for domains you control, phishing domain hunting for brand impersonation, traceroute mapping (Route Map), and a fictional sock-puppet persona generator with dossier export. Ten of the tabs are also exposed as MCP tools for Claude Code and Claude Desktop. The home page carries a Philippines-focused threat pulse and a curated news strip. The IP Reputation and Email Header tabs also compose abuse reports to the responsible provider (RDAP contact lookup, with optional Mailgun send).
+**Free, self-hosted OSINT investigator's toolkit.** 21 investigative tabs in one interface: Counterparty Check (is the organisation behind an email domain consistent with what it claims), Case File (pin results from any tab, hash them, time-stamp the case with RFC 3161 and export it for offline verification), crypto wallet tracing, phishing kit fingerprinting, domain intelligence, Telegram OSINT, IP reputation, email header forensics with LLM-powered scam detection, Google dork generation, suspicious script deobfuscation, URL expansion and redirect chain analysis, QR code decoding, company dossiers, reverse image search, username enumeration across 965 platforms, Have I Been Pwned breach checks, global + PH/SEA ransomware victim tracking, attack surface management for domains you control, phishing domain hunting for brand impersonation, traceroute mapping (Route Map), and a fictional sock-puppet persona generator with dossier export. Eleven of the tabs are also exposed as MCP tools for Claude Code and Claude Desktop. The home page carries a Philippines-focused threat pulse and a curated news strip. The IP Reputation and Email Header tabs also compose abuse reports to the responsible provider (RDAP contact lookup, with optional Mailgun send).
 
-Current version: **3.39.0**
+Current version: **3.40.0**
 
 Live instance: [falconeye.osintph.info](https://falconeye.osintph.info)
 
@@ -12,7 +12,7 @@ License: AGPL-3.0
 
 ## Use FalconEye from Claude Code or Claude Desktop
 
-FalconEye ships an **MCP server**, so ten of the tabs are available as tools
+FalconEye ships an **MCP server**, so eleven of the tabs are available as tools
 inside Claude Code and Claude Desktop. Point it at your own instance and ask for
 a lookup instead of opening a browser tab.
 
@@ -78,15 +78,17 @@ FalconEye is the workbench an OSINT investigator opens when a new lead arrives. 
 | **Route Map** | Map the real network path to a target and draw it on a world map, starting from where you are. Enter a domain, URL or IP and a RIPE Atlas probe on your own network runs the traceroute; or paste a trace, or run one yourself and pipe it to a single-use upload link. Windows `tracert`, Unix `traceroute` and `mtr --report` are all parsed, format auto-detected. Hops are placed **hostname first**: CAIDA Hoiho's published ruleset, then a bundled carrier site-code table, and an IP geolocation database only as a fallback, because a backbone router's address geolocates to wherever its operator registered the prefix. Every placement is then checked against the speed of light (about 100 km per ms of round trip) and rejected if the measured RTT could not reach it, so a Tata router cannot be drawn in Harare at the same RTT as San Jose. Hops that cannot be placed are listed with the reason, never silently dropped. Annotates asymmetric return paths, ICMP rate limiting mistaken for packet loss, and a destination that does not answer ICMP. Your location is asked for through the browser's own permission popup, rounded to about 10 km in the browser, used for the render only, never written to the database and never sent in a URL (only in request bodies, so never in an access log); declining falls back to an offline city picker. Atlas measurements are public and the tab says so. Needs an `ATLAS_API_KEY` for the probe path; paste and upload work without one. |
 | **Attack Surface** | Map the internet-facing surface of a domain you have proven you control (a DNS TXT record, or a one-time link to a role address at the domain), or any domain in operator mode for an authorised engagement. No output of any kind is returned for an unverified or blocked domain outside operator mode. Free and consumer mailbox providers, shared-platform apexes (the PSL private section) and public suffixes are blocked, with one identical response whatever the reason. Passive discovery (certificate transparency, Mnemonic passive DNS, the Wayback Machine) and RIPEstat ASN context feed a light active probe (DNS, HTTP/TLS, header-based tech fingerprint, apex mail posture) and a conservative pure-Python TCP connect scan. Strict scope: only the target's own hosts are probed; a host behind a published CDN edge is marked "behind CDN, ports not scanned" and a CNAME to a third party is recorded as a reference only, never probed or port scanned. Findings cover dangling-CNAME takeover candidates, expiring certificates, exposed admin surfaces, unexpected open services, missing security headers and SPF/DMARC/MTA-STS posture. Scans are one-time: run as a background job with a polled status, shown once and delivered as a watermarked server-side PDF, then purged. Results are deleted when the PDF download completes, or otherwise by the 15-minute sweep timer once an hour old (at most about 75 minutes after the run). FalconEye keeps no scan results, no history and no "my domains" view; what it keeps is a run record (time, mode, counts) and an audit row (counts and, in operator mode, the engagement reference) in which the domain is stored only as HMAC-SHA256 under `FE_HASH_KEY` once the run has finished. Revoking the grant deletes every record held for the domain (grants, domain and verification records, run and audit rows, unexpired results, per-domain rate-limit counters). Every run lists each source as answered, failed or skipped, and a discovery-source failure marks the run INCOMPLETE. Results are bound to the verifying browser session, never a shareable link. |
 | **Phishing Hunt** | Public and ungated: find newly registered and active domains impersonating a brand (PH government and financial brands in mind). Discovery from certificate transparency keyword search, permutations (dnstwist: homoglyph, IDN and punycode, bitsquatting, TLD swap, keyword combos), urlscan.io and URLhaus. Discovery also reads a local newly-registered-domain store populated daily from the free WHOISDS lists by a systemd timer. Each candidate gets DNS, RDAP registration and registrar, hosting ASN, cert freshness and a homepage GET with a favicon hash (a second fetch as a mobile browser when it shows impersonation or a capture field, to catch cloaking); no port scans, no crawling. Ranked verdicts (likely phishing, brand abuse, suspicious, brand-referencing, parked, unknown, unrelated) with evidence and action links (registrar and hosting abuse, Google Safe Browsing, Deep Kit Report, Domain Intel). One-time, delivered as a PDF and deleted when the PDF download completes, or otherwise by the 15-minute sweep timer once an hour old (at most about 75 minutes after the run); what is kept is a run record and an audit row (time, mode, counts) in which the keyword and any legitimate domain are stored only as HMAC-SHA256 under `FE_HASH_KEY` once the run has finished, plus the cached certificate-transparency lookup for the keyword and RDAP and legitimate-site lookups for the domains, in plain text. |
+| **Counterparty Check** | Is the organisation behind an email address or domain consistent with what it claims? Paste an email address, a domain or a URL; for an email address only the domain is used and the part before the @ is dropped in the browser and again on the server. Six signal cards, each with its raw evidence: **registration** (RDAP creation, expiry, registrar, status and every event, through the Hunt RDAP client), **archive history** (Wayback CDX, two requests, up to three snapshots: earliest, latest and after the longest gap), **mail** (MX provider, SPF, DMARC, four common DKIM selectors, the Microsoft 365 tenant ID from Microsoft's public sign-in discovery endpoint, and markers such as a GoDaddy NETORGFT tenant name), **website now** (status and redirects locked to the submitted domain, parking detection, hosting IP and ASN from RIPEstat), **identity strings** (legal name, phone, street address, site-domain email and licence numbers, from regex and schema.org JSON-LD) and **identity collision** (other registered domains that publish at least two of the same identifiers; shared hosting, registrar, CDN or mail provider never counts). A deterministic verdict (ESTABLISHED, CONSISTENT, NEW, NEW NO PRESENCE, RE-REGISTERED, IDENTITY CONFLICT, INCONCLUSIVE, or CONSUMER MAILBOX with no lookup at all) with every sentence linked to its card, "N of M sources responded", a PDF, and "Pin to case" on every card. Licence numbers are shown as published, not checked with PCAB, SEC or DTI. 25 checks per IP per day, 24 hour cache. Also the `counterparty_check` MCP tool. See `docs/counterparty-check.md`. |
+| **Case File** | Collect results from every tab into one investigation. Every result card in every tab gets **Pin to case**: a pin stores the tab, the query, the API response as received, the sources it names, the UTC time, the app version and a SHA-256 of a canonical JSON form. Cases live only in the browser (IndexedDB) and in exported files; nothing about a case is stored on the server. A pivot graph (D3) of the domains, IPs, ASNs, certificate fingerprints, Microsoft tenant IDs, email domains (never local parts) and URLs in the pins, where a node opens a compatible tab with the input filled in but never runs the lookup. **Timestamp this case** sends only the manifest hash for an RFC 3161 token from FreeTSA, verified on the server before it is kept. **Export** writes a `.fecase` zip with `VERIFY.txt` holding the openssl commands to check every hash and the token offline; **import** treats the file as untrusted and shows a per-pin verified, mismatch or missing badge. Report as PDF or Markdown, an optional cited LLM summary (off by default) whose sentences are checked against the pins they cite, and **Refresh all pins** with a field-level diff. See `docs/case-file.md`. |
 | **Ransomware Watch** | Global + PH/SEA ransomware victim tracking: world map, regional (PH/SG/MY/ID/TH/VN/HK/TW) comparison with month-over-month trend, latest victims with cross-source corroboration flags, group activity, leak-site mirror health, and a PH-relevant watchlist. Reads a locally scheduled collector's cache only for its core panels, never queries an upstream from the browser there. Two guarded exceptions: a company search (always live against ransomware.live, min 3 characters, rate-limited, degrades to a local partial-cache fallback if upstream is down) and an on-demand country lookup for any country outside the continuously-collected PH/SEA set (cached 24h, rate-limited). Every entry is labelled a claim, never a confirmed fact. Requires a `RANSOMWARE_LIVE_API_KEY` (ransomware.live PRO); RansomLook needs no key. Data attributed to ransomware.live (non-commercial terms) and RansomLook (CC BY 4.0). |
 
 ### LLM-powered tabs
 
-Four tabs use Anthropic's Claude Haiku 4.5: **Email Header**, **Dork Generator**, **Script Decoder**, and **Sock Puppet Generator** (the Legend back-story). The model is hardcoded in each router (not a configuration variable) and protected by four cost safeguards (the Sock Puppet Legend is capped per IP per 24 hours, default 25, configurable via `SOCKPUPPET_LLM_PER_DAY`, since bulk legend generation is its abuse case):
+Four tabs use Anthropic's Claude Haiku 4.5: **Email Header**, **Dork Generator**, **Script Decoder**, and **Sock Puppet Generator** (the Legend back-story). A fifth, the **Case File** summary, is off by default (`LLM_CASE_SUMMARY_ENABLED=false`); when an operator turns it on it sends pin contents only when a visitor presses its button, 10 per IP per day, and every sentence must cite a pin whose raw content contains every date, number, domain, IP, ASN, hash and email domain the sentence quotes, or it is replaced by "removed: unsupported by evidence". The model is hardcoded in each router (not a configuration variable) and protected by four cost safeguards (the Sock Puppet Legend is capped per IP per 24 hours, default 25, configurable via `SOCKPUPPET_LLM_PER_DAY`, since bulk legend generation is its abuse case):
 
 1. Anthropic Console spend limits at the API account level
 2. Per-feature, per-IP daily rate limits (10 calls per 24-hour rolling window), keyed on `CF-Connecting-IP` so limits track real users behind Cloudflare, not edge nodes
-3. Environment variable kill switches (`LLM_ANALYSIS_ENABLED`, `LLM_DORKGEN_ENABLED`, `LLM_DECODER_ENABLED`)
+3. Environment variable kill switches (`LLM_ANALYSIS_ENABLED`, `LLM_DORKGEN_ENABLED`, `LLM_DECODER_ENABLED`, `LLM_CASE_SUMMARY_ENABLED`)
 4. Prompt caching on system prompts (~90% input cost discount on repeated calls within 5 minutes)
 
 LLM JSON output is schema-validated and clamped before use: numeric fields are type-coerced and range-clamped, string fields are truncated, enum fields (severity, intent, risk_level) are validated against known values, and finding lists are filtered to allowed keys only. LLM output is presented in the UI as model opinion, not as verified verdict.
@@ -108,7 +110,7 @@ Compose-and-copy works out of the box. Enabling send requires reporter-identity 
 
 ## Security posture
 
-FalconEye is a public, unauthenticated OSINT tool with no login. The following controls are in place as of v3.39.0:
+FalconEye is a public, unauthenticated OSINT tool with no login. The following controls are in place as of v3.40.0:
 
 **SSRF prevention (Phishing Scanner + URL Expander).** All user-supplied URLs pass through the shared `safe_fetch` primitives before any HTTP request is made. `safe_fetch` resolves and validates every hop in a redirect chain independently against a complete blocklist: private/loopback/link-local/reserved/multicast/unspecified ranges (via the Python `ipaddress` stdlib), CGNAT (100.64.0.0/10), NAT64 (64:ff9b::/96), IPv4-mapped IPv6 (::ffff:a.b.c.d unwrapped before check), and the "this" network (0.0.0.0/8). The URL Expander re-runs this check (`resolve_and_check`) at the start of every hop and before its per-hop TLS grab, and rejects embedded userinfo; it does not add a second SSRF implementation. TLS certificate verification is enforced on all outbound fetches (`verify=True`). Response bodies are streamed and size-capped (10 MB by default, 2 MB per hop in the URL Expander) so a target cannot choose how much memory a fetch costs. Fixed-host API calls (Shodan, RDAP, Telegram, etc.) are not routed through `safe_fetch` as they are not SSRF surfaces.
 
@@ -480,6 +482,11 @@ All write endpoints accept JSON. Rate limits are enforced per real client IP (`C
 | `/api/asm/operator/unlock` | POST | 10/minute per IP + lockout backoff |
 | `/api/hunt` | POST | 6/minute per IP + 20/IP/day (200 for operators) |
 | `/api/hunt/{scan_id}` | GET | None (one-time result, deleted on download) |
+| `/api/counterparty/check` | POST | 10/minute per IP + 25/IP/day (`COUNTERPARTY_PER_DAY`); cached results and consumer mailboxes do not count |
+| `/api/case/timestamp` | POST | 6/minute per IP + 20/IP/day (`CASE_TIMESTAMP_PER_DAY`); one request per second to the TSA across all workers |
+| `/api/case/verify-token` | POST | 20/minute per IP |
+| `/api/case/tsa-certs` | GET | None |
+| `/api/case/summary` | POST | 4/minute per IP + 10/IP/day; off unless `LLM_CASE_SUMMARY_ENABLED=true` |
 | `/health` | GET | None |
 
 The per-minute limits are counted in memory; the hourly and daily caps are
@@ -511,7 +518,7 @@ source .venv/bin/activate
 pytest tests/ -v
 ```
 
-Expected baseline on v3.39.0 (Python 3.12, full suite, nothing ignored): **1857 passed, 13 skipped**. The 13 skips need material that is not in the repository: two JPEG EXIF fixtures (`tests/image_search/test_exif.py`), nine tests against real kit bundles (set `FALCONEYE_KIT_BUNDLES`), and two live smoke tests (set `FALCONEYE_LIVE_SMOKE=1`).
+Expected baseline on v3.40.0 (Python 3.12 on macOS, full suite, nothing ignored): **2046 passed, 13 skipped**. The 13 skips need material that is not in the repository: two JPEG EXIF fixtures (`tests/image_search/test_exif.py`), nine tests against real kit bundles (set `FALCONEYE_KIT_BUNDLES`), and two live smoke tests (set `FALCONEYE_LIVE_SMOKE=1`). One more test, the Case File and Counterparty DOM-safety harness (`tests/unit/test_casefile_dom_safety.py`), runs the browser code under macOS JavaScriptCore (`jsc`) and is skipped where `jsc` is not installed, as on a Linux server.
 
 ### Project structure
 
@@ -554,6 +561,12 @@ falconeye/
 │   ├── routemap/                # Route Map: trace parsing, Hoiho + site-code placement,
 │   │                            #   RIPE Atlas probes, speed-of-light check
 │   ├── ip_sources/              # IP Reputation upstreams; catalog.py is the source list
+│   │                            #   (also Counterparty Check and Case File upstreams)
+│   ├── counterparty/            # Counterparty Check: input parsing, identity strings,
+│   │                            #   verdict rules (verdict.py), sources, engine
+│   ├── case/                    # Case File server side: RFC 3161 request and token
+│   │                            #   verification, TSA gate, cited LLM summary; data/ holds
+│   │                            #   the vendored FreeTSA certificates
 │   ├── telegram/                # Telegram Inspector (t.me scrape, Bot API, MTProto)
 │   ├── username/                # Username enumeration (WhatsMyName + Sherlock)
 │   ├── breach/                  # Breach Check (Have I Been Pwned)
@@ -573,9 +586,13 @@ falconeye/
 │       ├── llm_response.py      # LLM JSON validation helpers
 │       ├── prompt_safety.py     # <untrusted_data> fencing for LLM input
 │       ├── fehash.py            # HMAC-SHA256 (FE_HASH_KEY) for kept run values
+│       ├── host_gate.py         # Paces one upstream across all workers (TSA, Wayback)
 │       ├── domain.py
 │       └── indicator.py
 ├── app/static/                  # Single-page app shell (index.html, app.js, etc.)
+│   ├── casefile.js              # Case File tab, pin controls in every tab, export/import
+│   ├── counterparty.js          # Counterparty Check tab and its PDF
+│   └── lib/                     # Vendored jsPDF, topojson-client, JSZip 3.10.1
 ├── scripts/
 │   ├── provision.sh             # Automated VPS provisioning
 │   ├── upgrade.sh               # Tag-based upgrade with backup, health check, rollback hint
@@ -598,8 +615,9 @@ falconeye/
 │   ├── kitanalyze.py            # Reference deobfuscator the tab's engine was ported from
 │   ├── runkit.sh                # Reference acquisition sequence (raw curl; the app uses safe_fetch)
 │   ├── decode_kit.py            # Minimal string-table decoder
-│   └── kitdecrypt.py            # Decrypts captured kit blobs; CLI only, deliberately
-│                                #   never wired into an endpoint. Needs `cryptography`.
+│   ├── kitdecrypt.py            # Decrypts captured kit blobs; CLI only, deliberately
+│   │                            #   never wired into an endpoint. Needs `cryptography`.
+│   └── record_counterparty_fixtures.py # Records Counterparty Check ground-truth fixtures
 ├── nginx/
 │   ├── falconeye.conf           # nginx vhost
 │   ├── snippets/
@@ -643,6 +661,8 @@ FalconEye does not maintain user accounts.
 - Source IP is stored for rate limiting, 48 hours for most features (30 days for Attack Surface and Phishing Hunt), pruned the next time that feature records a call.
 - Request logs (nginx, kept 14 days by the distribution's logrotate on the live instance; gunicorn's own logs, rotated daily and kept 14 days by `deploy/logrotate/falconeye`) contain the looked-up value for tabs that put it in the URL. Route Map coordinates never travel in a URL.
 - Functional cookies only: `fe_theme`, `fe_sidebar_collapsed`, and for Attack Surface `asm_grant` and the operator's `asm_operator`. Cloudflare sets its own security cookies.
+- Counterparty Check uses the domain only: the part of an email address before the @ is dropped in the browser and again on the server, and is never logged, cached or sent anywhere. Results are cached 24 hours under a keyed HMAC of the domain. A consumer mailbox (gmail.com and the like) is answered with no lookup.
+- Case File keeps cases only in the browser (IndexedDB, and `fe_case_active` in local storage) and in exported files. The server stores nothing about a case; a time-stamp sends only the manifest SHA-256, and the optional summary (off by default) sends pin contents to Anthropic only when the visitor presses its button.
 - No third-party advertising or analytics
 
 The in-app privacy policy is the authoritative statement and lists every third party per tab.

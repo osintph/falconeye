@@ -448,3 +448,28 @@ HUNT_NRD_ENABLED = getenv_clean("HUNT_NRD_ENABLED", "true").lower() != "false"
 HUNT_NRD_DIR = getenv_clean("HUNT_NRD_DIR", "/opt/falconeye/data/nrd")
 HUNT_NRD_DAYS = max(1, int(getenv_clean("HUNT_NRD_DAYS", "30")))
 HUNT_NRD_URL = getenv_clean("HUNT_NRD_URL")
+
+# ---- Counterparty Check (v3.40.0) ----
+# Is the organisation behind an email domain consistent with what it claims.
+# Domain only: the local part of an email address is dropped before anything
+# else. Every upstream is listed in app/ip_sources/catalog.py.
+COUNTERPARTY_ENABLED = getenv_clean("COUNTERPARTY_ENABLED", "true").lower() != "false"
+COUNTERPARTY_PER_DAY = max(1, int(getenv_clean("COUNTERPARTY_PER_DAY", "25")))
+COUNTERPARTY_CACHE_HOURS = max(1, int(getenv_clean("COUNTERPARTY_CACHE_HOURS", "24")))
+
+# ---- Case File (v3.40.0) ----
+# Cases live only in the browser. The server sees a manifest hash (timestamp)
+# and, only when the user asks for a summary, the pin contents (not stored).
+CASE_TIMESTAMP_ENABLED = getenv_clean("CASE_TIMESTAMP_ENABLED", "true").lower() != "false"
+CASE_TIMESTAMP_PER_DAY = max(1, int(getenv_clean("CASE_TIMESTAMP_PER_DAY", "20")))
+TSA_URL = getenv_clean("TSA_URL", "https://freetsa.org/tsr")
+# Certificates the server verifies every token against before returning it. The
+# defaults are FreeTSA's, vendored in app/case/data. Set both when TSA_URL names
+# another authority.
+TSA_CA_CERT_PATH = getenv_clean("TSA_CA_CERT_PATH", "")
+TSA_CERT_PATH = getenv_clean("TSA_CERT_PATH", "")
+# FreeTSA's usage policy allows one request per second per IP. Enforced across
+# every gunicorn worker on the host through a SQLite gate (app/case/tsa_gate.py).
+TSA_MIN_INTERVAL_SECONDS = max(0.0, float(getenv_clean("TSA_MIN_INTERVAL_SECONDS", "1.0")))
+LLM_CASE_SUMMARY_ENABLED = getenv_clean("LLM_CASE_SUMMARY_ENABLED", "false").lower() == "true"
+LLM_CASE_SUMMARY_PER_DAY = max(1, int(getenv_clean("LLM_CASE_SUMMARY_PER_DAY", "10")))

@@ -221,6 +221,34 @@ _INFO_HINTS = ("<article", "<nav", "blog", "read more", "posted on", "published"
                "copyright", "navigation", "related posts", "subscribe")
 
 
+def detect_parked(body: str, final_url: str) -> dict:
+    """The parking and domain-for-sale test on its own, pure and public.
+
+    Shared by Hunt (assess_content) and Counterparty Check so there is one copy of
+    the signal lists. Returns parked, the landing description, and whether the
+    final URL is a domain marketplace. The marketplace-checkout rule stays in
+    assess_content because it depends on Hunt's legitimate-title similarity.
+    """
+    low = (body or "").lower()
+    parked = any(s in low for s in _PARK_SIGNALS)
+    # A redirect that lands on a domain marketplace (Atom, Dan, Afternic, Sedo and
+    # the like) is a for-sale lander, not a brand page. gcash.online redirects to
+    # domains.atom.com; that is Parked.
+    fhost = ""
+    mm = re.search(r"https?://([^/]+)", final_url or "")
+    if mm:
+        fhost = mm.group(1).lower()
+    on_marketplace = any(fhost == h or fhost.endswith("." + h) for h in _MARKETPLACE_HOSTS)
+    landing = ""
+    if on_marketplace:
+        parked = True
+        landing = f"domain-for-sale lander ({fhost})"
+    elif parked:
+        landing = next((s for s in _PARK_SIGNALS if s in low), "parking page")
+    return {"parked": parked, "landing": landing, "on_marketplace": on_marketplace,
+            "final_host": fhost}
+
+
 def assess_content(body: str, final_url: str, keyword: str, legit_domain: str,
                    legit_title: str, legit_og_site_name: str = "",
                    legit_og_title: str = "", host: str = "") -> dict:
@@ -255,19 +283,11 @@ def assess_content(body: str, final_url: str, keyword: str, legit_domain: str,
     if legit_title and len(legit_title) >= 8 and title and _FUZZ:
         out["legit_title_sim"] = int(_FUZZ.ratio(title.lower(), legit_title.lower()))
 
-    parked = any(s in low for s in _PARK_SIGNALS)
+    base = detect_parked(body, final_url)
+    fhost = base["final_host"]
+    parked = base["parked"]
+    out["landing"] = base["landing"] if base["on_marketplace"] else ""
     marketplace = any(s in low for s in _MARKETPLACE_SIGNALS)
-    # A redirect that lands on a domain marketplace (Atom, Dan, Afternic, Sedo and
-    # the like) is a for-sale lander, not a brand page. gcash.online redirects to
-    # domains.atom.com; that is Parked.
-    fhost = ""
-    mm = re.search(r"https?://([^/]+)", final_url or "")
-    if mm:
-        fhost = mm.group(1).lower()
-    on_marketplace = any(fhost == h or fhost.endswith("." + h) for h in _MARKETPLACE_HOSTS)
-    if on_marketplace:
-        parked = True
-        out["landing"] = f"domain-for-sale lander ({fhost})"
     # A marketplace or checkout page that is not imitating the legitimate site is a
     # benign landing, so treat it as parked and suppress the payment-logo markers.
     if marketplace and out["legit_title_sim"] < 70:

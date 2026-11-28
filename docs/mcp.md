@@ -1,6 +1,6 @@
 # FalconEye over MCP (local mode)
 
-`app/mcp_server.py` serves ten FalconEye tools over the Model Context Protocol
+`app/mcp_server.py` serves eleven FalconEye tools over the Model Context Protocol
 on **stdio**, so an operator can drive their own instance from Claude Code or
 Claude Desktop.
 
@@ -26,6 +26,7 @@ budget.
 | `route_map` | a pasted traceroute (tracert/traceroute/mtr) | `POST /api/routemap/analyze` | no |
 | `asm_discover` | a domain + an engagement reference | `POST /api/asm/mcp/discover` | no |
 | `phishing_hunt` | a brand keyword (+ optional legit domain) | `POST /api/hunt/mcp` | no |
+| `counterparty_check` | a domain, URL or email address (+ optional refresh) | `POST /api/counterparty/check` | 24 h |
 
 Every tool is a call onto that route, made in-process through httpx's ASGI
 transport, so the per-IP rate limits, the SSRF guard, the MIME and size caps, the
@@ -42,6 +43,19 @@ domains; unlike the interactive operator unlock in the UI it does not override t
 block list. `phishing_hunt` is not gated: it only checks `HUNT_ENABLED` and the
 public per-IP daily cap, runs inline and stores nothing (no job row, cache or PDF).
 
+**`counterparty_check` (v3.40.0) takes a domain, a URL or an email address, and
+uses the domain only.** For an email address the tool itself drops everything up
+to the last "@" before calling the route, and the route drops it again, so the
+local part never reaches a log line, the cache or any upstream. A consumer mailbox
+provider (gmail.com and the like) returns `CONSUMER MAILBOX` with no lookup. It
+returns the same JSON as the tab: the deterministic verdict (ESTABLISHED,
+CONSISTENT, NEW, NEW, NO PRESENCE, RE-REGISTERED, IDENTITY CONFLICT, INCONCLUSIVE),
+each verdict sentence with the card it comes from, "N of M sources responded", and
+the evidence for every card. A fresh check counts against `COUNTERPARTY_PER_DAY`
+(in-process calls share the "unknown" client bucket, as for every tool); a cached
+result does not. It checks organisations, never people. Case File is not exposed
+over MCP in this release.
+
 **What `asm_discover` leaves behind (v3.39.0).** It runs as an operator scan
 through the normal job row, so once it finishes the `asm_scans` row and the audit
 row hold the domain only as HMAC-SHA256 under `FE_HASH_KEY`, as for a scan from
@@ -55,8 +69,8 @@ turn an indicator check into people-search, which is the same line
 `app/hudsonrock/client.py` draws. `tests/unit/test_mcp_server.py` fails if one of
 them appears.
 
-So ten of the 19 investigative tabs have a tool. Phishing Scanner, Crypto,
-Breach Check and Company have none either. The count in this page, the README
+So eleven of the 21 investigative tabs have a tool. Phishing Scanner, Crypto,
+Breach Check, Company and Case File have none either. The count in this page, the README
 and the runbook is checked against the `Tool(...)` list in `app/mcp_server.py`
 by `tests/unit/test_doc_counts.py`.
 

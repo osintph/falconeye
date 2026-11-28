@@ -1058,7 +1058,7 @@ persist" list is needed for this release.**
 
 ## MCP server (optional, local mode only)
 
-`app/mcp_server.py` serves ten tabs as MCP tools over stdio, for an operator
+`app/mcp_server.py` serves eleven tabs as MCP tools over stdio, for an operator
 driving their own instance from Claude Code or Claude Desktop. It is **not** part
 of the web service, is never started by systemd, and must never be exposed on a
 socket or a tunnel: stdio means the only caller is the user who launched it.
@@ -1412,6 +1412,113 @@ The hunt still works from CT, permutations and urlscan if the feed is off.
 Hunt results are one-time, exactly like Attack Surface scans: shown once,
 delivered as a PDF, then purged. Nothing is stored except the same metadata-only
 audit row. There is no new persistent state to back up.
+
+## Counterparty Check (v3.40.0)
+
+A public tab and the `counterparty_check` MCP tool. Full description in
+`docs/counterparty-check.md`.
+
+### What it needs
+
+Nothing to configure: no API key. It is on by default. The flags, all optional:
+
+```
+COUNTERPARTY_ENABLED=true
+COUNTERPARTY_PER_DAY=25
+COUNTERPARTY_CACHE_HOURS=24
+```
+
+Outbound traffic, from `COUNTERPARTY_SOURCES` in `app/ip_sources/catalog.py`:
+registry RDAP servers (IANA bootstrap), public DNS, the Wayback Machine, Microsoft's
+sign-in discovery endpoint (only when MX is Microsoft 365), the submitted domain's
+own website, RIPEstat, and up to 50 similarly named domains (DNS, then one page
+each). All HTTP goes through `safe_fetch` with its size caps and the operator
+contact user agent.
+
+### Wayback Machine pacing
+
+The Internet Archive documents no rate limit, but refused this box's connections
+for a while after a burst during testing on 2026-11-29. Wayback requests are
+therefore spaced 3 seconds apart across every gunicorn worker (a SQLite gate,
+`app/utils/host_gate.py`, row `wayback`), and after a refused connection Wayback is
+not called for 10 minutes: checks in that window report the archive as not
+queried, and the verdict says so. To see the gate:
+
+```bash
+sudo sqlite3 /opt/falconeye/data/falconeye.db "SELECT name, next_slot, blocked_until FROM host_gate"
+```
+
+### State
+
+Tables in the existing database (no new file, so the backup list is unchanged):
+`counterparty_cache` (results, keyed by HMAC-SHA256 of the domain under
+`FE_HASH_KEY`, 24 hours), `counterparty_rate_limit` (client IP, pruned after 48
+hours) and `host_gate`. No email local part is ever stored.
+
+## Case File (v3.40.0)
+
+A public tab, plus a "Pin to case" control on every result card in every tab.
+Full description, the canonical JSON form and the export layout are in
+`docs/case-file.md`.
+
+### What it needs
+
+Cases live only in the visitor's browser. The server only:
+
+- builds an RFC 3161 request for a manifest SHA-256, sends it to `TSA_URL`
+  (default FreeTSA), and verifies the token against the vendored certificates
+  in `app/case/data` before returning it (`POST /api/case/timestamp`);
+- verifies an imported case's token (`POST /api/case/verify-token`);
+- serves those certificates for exports (`GET /api/case/tsa-certs`);
+- optionally summarises pins with Claude Haiku 4.5 (`POST /api/case/summary`),
+  off unless `LLM_CASE_SUMMARY_ENABLED=true`.
+
+```
+CASE_TIMESTAMP_ENABLED=true
+TSA_URL=https://freetsa.org/tsr
+TSA_CA_CERT_PATH=
+TSA_CERT_PATH=
+CASE_TIMESTAMP_PER_DAY=20
+TSA_MIN_INTERVAL_SECONDS=1.0
+LLM_CASE_SUMMARY_ENABLED=false
+LLM_CASE_SUMMARY_PER_DAY=10
+```
+
+FreeTSA's usage policy allows one request per second per IP. The gate in
+`app/utils/host_gate.py` (row `tsa`) enforces that across all workers. If you point
+`TSA_URL` at another authority, set `TSA_CA_CERT_PATH` and `TSA_CERT_PATH` to its
+PEM certificates, or every token is rejected (by design: an unverified token is
+never returned). Both scripts end with `fe_check_case_file`, which proves each venv
+can import `pyasn1-modules` and read the certificates. It sends nothing to the
+authority.
+
+The CSP is unchanged: the browser never calls the authority, and JSZip is vendored
+under `/static/lib/` (not `/static/vendor/`, which the Cloudflare WAF rule challenges).
+
+### Verifying a .fecase offline
+
+A `.fecase` is a zip. Unzip it and follow `VERIFY.txt` inside; in short:
+
+```bash
+unzip case.fecase -d case && cd case
+sha256sum pins/*.json             # each must equal its "sha256" in manifest.json
+sha256sum manifest.json           # must equal manifest.sha256
+openssl ts -reply -in timestamp/manifest.tsr -text
+openssl ts -verify -data timestamp/manifest.json -in timestamp/manifest.tsr \
+  -CAfile cacert.pem -untrusted tsa.crt
+openssl ts -verify -queryfile timestamp/manifest.tsq -in timestamp/manifest.tsr \
+  -CAfile cacert.pem -untrusted tsa.crt
+```
+
+On macOS use `shasum -a 256` for `sha256sum`. Both openssl commands must print
+`Verification: OK`. If `timestamp/manifest.json` differs from `manifest.json`, pins
+changed after the time-stamp and those pins are not covered by it.
+
+### State
+
+None on disk beyond rate-limit rows (`case_timestamp_rate_limit`,
+`case_summary_rate_limit`, client IP, 48 hours) and the `host_gate` row. The
+manifest hash and the token are not stored.
 
 ## Live-only operations (not shipped in git)
 

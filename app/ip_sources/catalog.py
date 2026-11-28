@@ -74,3 +74,68 @@ def reputation_labels() -> str:
 def all_labels() -> str:
     """Every upstream the IP is sent to, for the privacy copy."""
     return _join(s["label"] for s in active_sources())
+
+
+# ---- Counterparty Check and Case File (v3.40.0) ----
+#
+# Same rule as above: the tab intro, the privacy policy and the help text are
+# rendered from these lists, so they cannot disagree. "sent" says exactly what
+# leaves the server for each one. The local part of an email address is never
+# sent anywhere: it is dropped before any of these is contacted.
+
+COUNTERPARTY_SOURCES = (
+    {"key": "rdap", "label": "the registry RDAP servers (found through the IANA bootstrap)",
+     "sent": "the domain"},
+    {"key": "dns", "label": "public DNS", "sent": "the domain, its _dmarc name and four common "
+     "DKIM selector names"},
+    {"key": "wayback", "label": "the Internet Archive Wayback Machine",
+     "sent": "the domain (two index requests and up to three archived pages)"},
+    {"key": "microsoft", "label": "Microsoft's public sign-in discovery endpoint "
+     "(login.microsoftonline.com)", "sent": "the domain, only when its mail is on Microsoft 365"},
+    {"key": "website", "label": "the domain's own website",
+     "sent": "ordinary page requests for its home page and up to two contact pages"},
+    {"key": "ripestat", "label": "RIPEstat", "sent": "the website's IP address"},
+    {"key": "candidates", "label": "up to 50 similarly named domains",
+     "sent": "a DNS lookup each, and a home page request to those that resolve"},
+)
+
+
+def _tsa_label() -> str:
+    from urllib.parse import urlparse
+    host = (urlparse(config.TSA_URL or "").hostname or "").lower()
+    if host in ("freetsa.org", "www.freetsa.org"):
+        return "FreeTSA (freetsa.org)"
+    return host or "no time-stamp authority"
+
+
+CASE_SOURCES = (
+    {"key": "tsa", "label": _tsa_label, "sent": "the case manifest's SHA-256 only, never content",
+     "enabled": lambda: config.CASE_TIMESTAMP_ENABLED and bool(config.TSA_URL)},
+    {"key": "anthropic", "label": "Anthropic (Claude Haiku 4.5)",
+     "sent": "the contents of your pins, only when you press the summary button",
+     "enabled": lambda: config.LLM_CASE_SUMMARY_ENABLED},
+)
+
+
+def _label(source: dict) -> str:
+    lab = source["label"]
+    return lab() if callable(lab) else lab
+
+
+def counterparty_labels() -> str:
+    return _join(_label(s) for s in COUNTERPARTY_SOURCES if _is_enabled(s))
+
+
+def counterparty_sent() -> str:
+    """One line per upstream, for the privacy policy table."""
+    return "; ".join(f"{_label(s)}: {s['sent']}" for s in COUNTERPARTY_SOURCES if _is_enabled(s))
+
+
+def case_labels() -> str:
+    labels = [_label(s) for s in CASE_SOURCES if _is_enabled(s)]
+    return _join(labels) if labels else "no third party"
+
+
+def case_sent() -> str:
+    rows = [f"{_label(s)}: {s['sent']}" for s in CASE_SOURCES if _is_enabled(s)]
+    return "; ".join(rows) if rows else "nothing"

@@ -214,6 +214,7 @@ async def pinned_request(
     headers: Optional[dict] = None,
     conn: Optional[PinnedConnection] = None,
     max_bytes: int = DEFAULT_MAX_BYTES,
+    content: Optional[bytes] = None,
 ) -> httpx.Response:
     """Perform ONE request pinned to a validated IP (no redirect handling).
 
@@ -240,6 +241,7 @@ async def pinned_request(
             method,
             ip_url,
             headers=req_headers,
+            content=content,
             extensions={"sni_hostname": conn.host},
         )
         try:
@@ -262,10 +264,13 @@ async def safe_fetch(
     allow_redirects: bool = True,
     scope_registrable: str = "",
     max_bytes: int = DEFAULT_MAX_BYTES,
+    content: Optional[bytes] = None,
 ) -> dict:
     """Fetch *url* safely, resolving+validating+IP-pinning every hop.
 
-    Returns a dict with keys: status, headers, body, url_final, redirect_chain.
+    Returns a dict with keys: status, headers, body, content, url_final,
+    redirect_chain. `content` is the raw bytes, `body` the decoded text.
+    `content` (the argument) is an optional request body, for a POST.
     `url_final` is the hostname-based URL of the final hop (NOT the internal
     IP-pinned URL), so callers that display or parse it (e.g. RDAP RIR
     attribution) see the real host.
@@ -300,7 +305,7 @@ async def safe_fetch(
             conn = resolve_pinned(current_url)
             response = await pinned_request(
                 client, method, current_url, headers=headers, conn=conn,
-                max_bytes=max_bytes,
+                max_bytes=max_bytes, content=content,
             )
 
             if allow_redirects and response.status_code in {301, 302, 303, 307, 308}:
@@ -346,6 +351,8 @@ async def safe_fetch(
                 "status": response.status_code,
                 "headers": dict(response.headers),
                 "body": response.text,
+                # The raw bytes, for binary replies (an RFC 3161 token). v3.40.0.
+                "content": getattr(response, "content", b""),
                 "url_final": current_url,
                 "redirect_chain": redirect_chain,
             }

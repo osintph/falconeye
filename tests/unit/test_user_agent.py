@@ -40,6 +40,10 @@ EXPECTED_DEFAULTS = {
     # should be able to tell those two kinds of traffic apart.
     "FalconEye/3.35 (osintph.info; traceroute geolocation)",
     "FalconEye/3.35 (osintph.info; Route Map)",
+    # v3.40.0. These carry the running version from app/version.py, so they are
+    # listed with the placeholder rather than a number that changes each release.
+    "FalconEye/{VERSION} (osintph.info; counterparty check)",
+    "FalconEye/{VERSION} (osintph.info; case timestamp)",
 }
 
 

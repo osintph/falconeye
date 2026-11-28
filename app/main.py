@@ -9,10 +9,11 @@ from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from app import config
 from app.utils.env import getenv_clean
+from app.version import VERSION
 from app.ip_sources import catalog, reputation
 from app.routemap import atlas
 from app.utils.client_ip import get_client_ip_key
-from app.routers import crypto, scanner, news, domain_intel, ip_intel, sandbox, threat_pulse, email_header, dork_generator, script_decoder, url_expander, qr_analyzer, sockpuppet, asm, hunt
+from app.routers import crypto, scanner, news, domain_intel, ip_intel, sandbox, threat_pulse, email_header, dork_generator, script_decoder, url_expander, qr_analyzer, sockpuppet, asm, hunt, counterparty, case
 from app.asm import catalog as asm_catalog
 from app.hunt import catalog as hunt_catalog
 from app.prospect import routes as prospect_routes
@@ -61,7 +62,7 @@ _show_docs = os.getenv("FALCONEYE_PUBLIC_DOCS", "false").lower() == "true"
 
 app = FastAPI(
     title="FalconEye",
-    version="3.39.0",
+    version="3.40.0",
     openapi_url="/openapi.json" if _show_docs else None,
     docs_url="/api/docs" if _show_docs else None,
     redoc_url=None,
@@ -114,6 +115,8 @@ app.include_router(routemap_routes.router)
 app.include_router(asm.router)
 app.include_router(asm.pages)
 app.include_router(hunt.router)
+app.include_router(counterparty.router)
+app.include_router(case.router)
 
 # Image Search temp files whose 15-minute cleanup task died with a restart would
 # otherwise stay on disk forever. Every gunicorn worker imports this module once
@@ -131,7 +134,7 @@ app.mount("/static", StaticFiles(directory="app/static"), name="static")
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "version": "3.39.0"}
+    return {"status": "ok", "version": "3.40.0"}
 
 
 # Operator identity is substituted into the page server-side rather than patched
@@ -192,6 +195,14 @@ def _operator_tokens() -> dict:
         "{{ASM_SOURCES}}": asm_catalog.discovery_labels(),
         "{{ASM_ALL_SOURCES}}": asm_catalog.all_labels(),
         "{{HUNT_SOURCES}}": hunt_catalog.discovery_labels(),
+        # Counterparty Check and Case File upstreams (v3.40.0), from the same
+        # catalog, so the tab intros, the privacy policy and the help agree.
+        "{{COUNTERPARTY_SOURCES}}": catalog.counterparty_labels(),
+        "{{COUNTERPARTY_SENT}}": catalog.counterparty_sent(),
+        "{{COUNTERPARTY_PER_DAY}}": str(config.COUNTERPARTY_PER_DAY),
+        "{{CASE_SOURCES}}": catalog.case_labels(),
+        "{{CASE_SENT}}": catalog.case_sent(),
+        "{{CASE_TIMESTAMP_PER_DAY}}": str(config.CASE_TIMESTAMP_PER_DAY),
         # The Company dossier retention the sweep enforces (v3.39.0), so the
         # privacy policy states this instance's figure, not a typed one.
         "{{PROSPECT_RETENTION_DAYS}}": str(config.PROSPECT_RETENTION_DAYS),
@@ -254,6 +265,14 @@ def _operator_config_script() -> str:
         "asmEnabled": asm.signing.configured(),
         # Whether the public Phishing Hunt is enabled on this instance.
         "huntEnabled": config.HUNT_ENABLED,
+        # v3.40.0: capability flags for the two new tabs, and the app version a
+        # Case File pin records. No key material.
+        "appVersion": VERSION,
+        "counterpartyEnabled": config.COUNTERPARTY_ENABLED,
+        "counterpartyPerDay": config.COUNTERPARTY_PER_DAY,
+        "caseTimestampEnabled": config.CASE_TIMESTAMP_ENABLED and bool(config.TSA_URL),
+        "caseSummaryEnabled": config.LLM_CASE_SUMMARY_ENABLED,
+        "caseTimestampPerDay": config.CASE_TIMESTAMP_PER_DAY,
     }
     # </script> inside a JSON string would end the block early.
     blob = json.dumps(payload).replace("<", "\\u003c")

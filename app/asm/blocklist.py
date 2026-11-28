@@ -193,5 +193,24 @@ def classify(domain: str) -> Optional[BlockReason]:
     return None
 
 
+def is_freemail(domain: str) -> bool:
+    """True when *domain* is a free or consumer mailbox provider (layer A list).
+
+    Public so Counterparty Check (v3.40.0) refuses the same providers Attack
+    Surface does, from the same list, without reaching into the private set.
+    """
+    return bool(domain) and domain.strip().strip(".").lower() in _freemail_set()
+
+
+def is_icann_public_suffix(domain: str) -> bool:
+    """True when *domain* is itself an ICANN public suffix (com, com.ph)."""
+    return _is_icann_public_suffix((domain or "").strip().strip(".").lower())
+
+
+def is_platform_apex(domain: str) -> bool:
+    """True when *domain* is a shared-platform apex from the PSL private section."""
+    return _is_private_apex((domain or "").strip().strip(".").lower())
+
+
 def is_blocked(domain: str) -> bool:
     return classify(domain) is not None

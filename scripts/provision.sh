@@ -219,3 +219,5 @@ fi
 fe_check_page_version "$(fe_source_version)"
 # v3.39.0: no CONTACT_FORM_ACTION, no contact form. Say so if .env exists.
 fe_check_contact_form
+# v3.40.0: the Case File time-stamp dependencies, in each venv that exists.
+fe_check_case_file

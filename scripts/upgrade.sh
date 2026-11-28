@@ -186,6 +186,8 @@ fe_check_page_version "$TARGET_VERSION"
 fe_preflight_env
 fe_check_memory
 fe_check_contact_form
+# v3.40.0: the Case File time-stamp builds and verifies tokens on the server.
+fe_check_case_file
 
 # ---- 9. the MCP server, if this box has one ------------------------------------
 # v3.36.0 left the MCP venv unable to satisfy its own SDK and nothing said so.

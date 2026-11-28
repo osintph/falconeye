@@ -20,13 +20,16 @@ import time
 import httpx
 
 from app import config
+from app.version import VERSION
 from app.asm import store
 from app.routers import domain_intel
 from app.scanner.scope import registrable
 
 _BOOTSTRAP_URL = "https://data.iana.org/rdap/dns.json"
 _BOOTSTRAP_KEY = "__bootstrap__"
-_UA = {"User-Agent": "FalconEye-Hunt/3.38.27 (OSINT research)",
+# The current app version plus the operator contact token, the same identity
+# every other outbound client sends (v3.40.0; it used to be a hardcoded version).
+_UA = {"User-Agent": f"FalconEye-Hunt/{VERSION} ({config.OPERATOR_CONTACT_UA}; OSINT research)",
        "Accept": "application/rdap+json, application/json"}
 
 # Per-RDAP-host concurrency limiters, rebuilt if the running event loop changes

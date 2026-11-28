@@ -4,7 +4,7 @@ FalconEye over MCP. stdio transport, local mode, one operator.
 WHAT THIS IS FOR
 ----------------
 A self-hoster running FalconEye on their own box can point Claude Code or Claude
-Desktop at this and use eight of the tabs as tools. It is the operator's own
+Desktop at this and use its eleven tools. It is the operator's own
 instance, their own .env and their own quotas, driven from their own editor.
 
 It is NOT a hosted service. There is no listener, no authentication, no key
@@ -53,7 +53,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 SERVER_NAME = "falconeye"
-SERVER_VERSION = "3.38.27"
+from app.version import VERSION as SERVER_VERSION  # noqa: E402
 
 # app.main mounts StaticFiles(directory="app/static") and that path is relative to
 # the process working directory, so importing the app from anywhere else raises.
@@ -202,6 +202,17 @@ async def phishing_hunt(keyword: str, legit_domain: str = "") -> dict:
         "keyword": keyword, "legit_domain": legit_domain})
 
 
+async def counterparty_check(domain_or_email: str, refresh: bool = False) -> dict:
+    """Is the organisation behind a domain or email address consistent with what it
+    claims. The local part of an email address is dropped here, before anything
+    else, so it never reaches the route, a log line or any upstream."""
+    text = (domain_or_email or "").strip()
+    if "@" in text:
+        text = text.rsplit("@", 1)[1]
+    return await _request("POST", "/api/counterparty/check",
+                          json_body={"input": text, "refresh": bool(refresh)})
+
+
 # The endpoint's own cap, so a file that cannot possibly be accepted is rejected
 # before it is read into memory.
 _QR_MAX_BYTES = 5 * 1024 * 1024
@@ -232,6 +243,9 @@ _CACHE = {
             "checks stay inside the apex."),
     "hunt": ("Not cached and nothing stored: each call runs a fresh hunt and "
              "returns the result inline."),
+    "counterparty": ("Results are cached for 24 hours per domain; pass refresh=true to "
+                     "run the whole check again. A fresh check counts against the "
+                     "Counterparty Check daily cap (COUNTERPARTY_PER_DAY)."),
 }
 
 _LLM = ("This calls Anthropic with this instance's own ANTHROPIC_API_KEY, so it "
@@ -403,6 +417,30 @@ TOOLS: tuple[Tool, ...] = (
             "phishing, suspicious, parked, unrelated), a score and the evidence. "
             "This is public and ungated, and it hunts attacker infrastructure, not "
             "a domain you own. " + _CACHE["hunt"]
+        ),
+    ),
+    Tool(
+        name="counterparty_check",
+        input_hint="a domain, URL or email address",
+        method="POST",
+        path="/api/counterparty/check",
+        handler=counterparty_check,
+        description=(
+            "Check whether the organisation behind a domain or email address is "
+            "consistent with what it claims. Input is a domain, URL or email "
+            "address; for an email address only the domain is used and the part "
+            "before the @ is discarded before anything else. Personal mailbox "
+            "providers (gmail.com and the like) return CONSUMER MAILBOX with no "
+            "lookup. Otherwise it checks RDAP registration and events, Wayback "
+            "Machine history, MX provider, SPF, DMARC, common DKIM selectors and the "
+            "Microsoft 365 tenant ID, the live website (locked to the domain), "
+            "identity strings published on the site, and other domains publishing "
+            "two or more of the same identifiers. It returns a deterministic verdict "
+            "(ESTABLISHED, CONSISTENT, NEW, NEW, NO PRESENCE, RE-REGISTERED, "
+            "IDENTITY CONFLICT or INCONCLUSIVE) with the evidence for each sentence. "
+            "It describes consistency with evidence; it is not a judgement that an "
+            "organisation is trustworthy. For organisations only, never people. "
+            + _CACHE["counterparty"]
         ),
     ),
 )

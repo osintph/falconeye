@@ -61,10 +61,14 @@ const NAV_GROUPS = [
       icon: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M16 12h.01"/><path d="M2 10h20"/>' },
     { id: 'prospect', label: 'Company', desc: 'Identity, news, hiring, ad transparency',
       icon: '<rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>' },
+    { id: 'counterparty', label: 'Counterparty Check', desc: 'Is the organisation behind a domain consistent?',
+      icon: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m16 11 2 2 4-4"/>' },
   ]},
   { key: 'tools', label: 'Tools', tabs: [
     { id: 'dorks', label: 'Dork Gen', desc: 'Google dork queries from plain language',
       icon: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>' },
+    { id: 'casefile', label: 'Case File', desc: 'Pin results, hash, time-stamp and export a case',
+      icon: '<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9L9.6 3.9A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/><path d="m9 13 2 2 4-4"/>' },
   ]},
 ];
 
@@ -240,6 +244,9 @@ function showTab(tabName) {
   if (tabName === 'attacksurface') initAttackSurface();
   if (tabName === 'hunt') initPhishingHunt();
   if (tabName === 'sockpuppet') initSockpuppet();
+  // v3.40.0 tabs live in their own files (casefile.js, counterparty.js).
+  if (tabName === 'casefile' && typeof initCaseFile === 'function') initCaseFile();
+  if (tabName === 'counterparty' && typeof initCounterparty === 'function') initCounterparty();
   if (tabName === 'ransomware') {
     showRwSubview(getRwSubviewFromHash());
     syncRwRangeSelect();

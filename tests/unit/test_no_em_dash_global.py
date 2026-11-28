@@ -28,7 +28,20 @@ def _authored_files():
               REPO / "app" / "static" / "app.js",
               REPO / "app" / "static" / "style.css",
               REPO / "CHANGELOG.md"]
-    return files
+    # v3.40.0: every authored front-end file (not the vendored /static/lib), the
+    # docs, scripts and tools, and the tests written for this release. The guard
+    # tests themselves and the PDF golden test hold dash characters on purpose.
+    files += sorted((REPO / "app" / "static").glob("*.js"))
+    files += [REPO / "README.md", REPO / ".env.example"]
+    files += sorted((REPO / "docs").glob("*.md"))
+    files += sorted((REPO / "tools").glob("*.py"))
+    files += sorted((REPO / "scripts").rglob("*.sh")) + sorted((REPO / "scripts").glob("*.py"))
+    files += sorted((REPO / "tests" / "js").glob("*.js"))
+    for sub in ("counterparty", "case"):
+        files += sorted((REPO / "tests" / sub).glob("*.py"))
+    files += [REPO / "tests" / "unit" / n for n in (
+        "test_case_tsa_gate.py", "test_casefile_dom_safety.py", "test_version_constant.py")]
+    return sorted(set(f for f in files if f.exists()))
 
 
 @pytest.mark.parametrize("path", _authored_files(), ids=lambda p: str(p.relative_to(REPO)))

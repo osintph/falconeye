@@ -35,3 +35,11 @@ pyotp==2.9.0
 reportlab==4.2.5
 dnstwist==20250130
 mmh3==5.3.1
+# v3.40.0 Case File: build and verify RFC 3161 time-stamp tokens on the server
+# (app/case/tsa.py). pyasn1 and cryptography were already installed as
+# dependencies of other packages; they are named here because the code now
+# imports them directly. cryptography is a floor, not a pin, so the version the
+# other packages resolve to is kept (49.0.0 on the live box on 2026-11-29).
+pyasn1==0.6.4
+pyasn1-modules==0.4.2
+cryptography>=42

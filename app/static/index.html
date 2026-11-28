@@ -31,8 +31,8 @@
 
   <!-- Primary SEO -->
   <title>FalconEye - Free OSINT Investigator's Toolkit | Email Header Analyzer, Crypto Tracer, Phishing Scanner</title>
-  <meta name="description" content="Free self-hosted OSINT toolkit with 19 investigative tabs and an MCP server for Claude Code and Claude Desktop: crypto wallet tracer, phishing kit fingerprinting, Phishing Hunt for brand impersonation, Attack Surface mapping, Route Map traceroute geolocation, domain intelligence (RDAP, DNS, CT logs), Telegram intelligence, IP reputation, email header analyzer with BEC detection, username enumeration, breach checks, ransomware watch, script decoder, company dossiers and more. AGPL-3.0 open source." />
-  <meta name="keywords" content="OSINT toolkit, MCP server, Model Context Protocol, Claude Code, phishing hunt, brand impersonation, attack surface management, route map, traceroute map, email header analyzer, BEC detection, phishing scanner, Google dork generator, crypto wallet tracer, bitcoin tracer, ethereum tracer, USDT TRC20 tracer, domain intelligence, IP reputation, certificate transparency, telegram OSINT, username enumeration, ransomware tracker, malware analysis, script deobfuscator, PowerShell decoder, cybersecurity tools, threat intelligence, {{OPERATOR_NAME}}" />
+  <meta name="description" content="Free self-hosted OSINT toolkit with 21 investigative tabs and an MCP server for Claude Code and Claude Desktop: Counterparty Check for supplier and invoice verification, Case File for hashed and time-stamped evidence, crypto wallet tracer, phishing kit fingerprinting, Phishing Hunt for brand impersonation, Attack Surface mapping, Route Map traceroute geolocation, domain intelligence (RDAP, DNS, CT logs), Telegram intelligence, IP reputation, email header analyzer with BEC detection, username enumeration, breach checks, ransomware watch, script decoder, company dossiers and more. AGPL-3.0 open source." />
+  <meta name="keywords" content="OSINT toolkit, counterparty check, supplier verification, BEC invoice fraud check, case file, evidence hashing, RFC 3161 timestamp, MCP server, Model Context Protocol, Claude Code, phishing hunt, brand impersonation, attack surface management, route map, traceroute map, email header analyzer, BEC detection, phishing scanner, Google dork generator, crypto wallet tracer, bitcoin tracer, ethereum tracer, USDT TRC20 tracer, domain intelligence, IP reputation, certificate transparency, telegram OSINT, username enumeration, ransomware tracker, malware analysis, script deobfuscator, PowerShell decoder, cybersecurity tools, threat intelligence, {{OPERATOR_NAME}}" />
   <meta name="author" content="{{OPERATOR_NAME}}" />
   <meta name="robots" content="index, follow, max-image-preview:large" />
   <!--OPERATOR_CONFIG-->
@@ -42,7 +42,7 @@
   <meta property="og:type" content="website" />
   <meta property="og:url" content="{{SITE_ORIGIN}}/" />
   <meta property="og:title" content="FalconEye - Free OSINT Investigator's Toolkit" />
-  <meta property="og:description" content="19 OSINT tabs in one self-hosted interface, with an MCP server for Claude: Phishing Hunt, Attack Surface, Route Map, crypto tracing, phishing fingerprinting, domain intelligence, Telegram OSINT, IP reputation, email BEC analysis, username enumeration, ransomware watch, script deobfuscation, company dossiers. AGPL-3.0." />
+  <meta property="og:description" content="21 OSINT tabs in one self-hosted interface, with an MCP server for Claude: Counterparty Check, Case File, Phishing Hunt, Attack Surface, Route Map, crypto tracing, phishing fingerprinting, domain intelligence, Telegram OSINT, IP reputation, email BEC analysis, username enumeration, ransomware watch, script deobfuscation, company dossiers. AGPL-3.0." />
   <meta property="og:image" content="{{SITE_ORIGIN}}/static/og-image.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
@@ -53,7 +53,7 @@
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:url" content="{{SITE_ORIGIN}}/" />
   <meta name="twitter:title" content="FalconEye - Free OSINT Investigator's Toolkit" />
-  <meta name="twitter:description" content="19-tab OSINT workbench with an MCP server for Claude: Phishing Hunt, Attack Surface, Route Map, crypto tracing, phishing scanner, domain intel, email BEC analyzer, username enumeration, script decoder. Free, open source, AGPL-3.0." />
+  <meta name="twitter:description" content="21-tab OSINT workbench with an MCP server for Claude: Counterparty Check, Case File, Phishing Hunt, Attack Surface, Route Map, crypto tracing, phishing scanner, domain intel, email BEC analyzer, username enumeration, script decoder. Free, open source, AGPL-3.0." />
   <meta name="twitter:image" content="{{SITE_ORIGIN}}/static/og-image.png" />
 
   <!-- Favicons -->
@@ -80,8 +80,10 @@
     "license": "https://www.gnu.org/licenses/agpl-3.0.html",
     "author": { "@type": "Organization", "name": "{{OPERATOR_NAME}}", "url": "{{OPERATOR_URL}}" },
     "publisher": { "@type": "Organization", "name": "{{OPERATOR_NAME}}", "url": "{{OPERATOR_URL}}" },
-    "softwareVersion": "3.39.0",
+    "softwareVersion": "3.40.0",
     "featureList": [
+      "Counterparty Check, is the organisation behind an email domain consistent with what it claims: registration, archive history, mail, website, identity strings and identity collisions, with a deterministic verdict",
+      "Case File, pin results from every tab with SHA-256 hashes, RFC 3161 time-stamps, a pivot graph, and .fecase export verifiable offline with openssl",
       "Responsive navigation, sidebar on desktop, bottom-sheet drawer on mobile, command palette (Cmd/Ctrl+K)",
       "Breach Check, Have I Been Pwned email, password (K-anonymity), and domain breach lookup",
       "Light and dark theme with a header toggle",
@@ -106,7 +108,7 @@
       "Route Map: traceroute geolocation drawn on a world map, hostname-first placement checked against the speed of light",
       "Attack Surface: one-time surface mapping of a domain you have proven you control",
       "Phishing Hunt: find newly registered domains impersonating a brand",
-      "MCP server: ten of the tabs exposed as tools for Claude Code and Claude Desktop (stdio, local mode)"
+      "MCP server: eleven of the tabs exposed as tools for Claude Code and Claude Desktop (stdio, local mode)"
     ]
   }
   </script>
@@ -154,7 +156,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
   <!-- topojson-client vendored locally (self-hosted, no CDN) for the Ransomware Watch world map -->
   <script src="/static/lib/topojson-client.min.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=3.39.0" />
+  <link rel="stylesheet" href="/static/style.css?v=3.40.0" />
 </head>
 <body class="bg-gray-950 text-gray-100 min-h-screen font-mono flex flex-col">
 
@@ -964,6 +966,56 @@
     </div>
 
     <!-- Sock Puppet Generator Tab -->
+    <!-- COUNTERPARTY CHECK TAB (v3.40.0). Rendered by counterparty.js. -->
+    <div id="tab-counterparty" class="tab-content hidden">
+      <h2 class="text-lg font-bold mb-1">Counterparty Check</h2>
+      <p class="text-gray-400 text-sm mb-4">Is the organisation behind an email address or domain consistent with what it claims? Paste an email address, a domain or a URL. FalconEye checks the registration, the archive history, the mail setup, the live website, the identity details the site publishes, and other domains that publish the same details. It checks organisations, never people. Results are cached for 24 hours; {{COUNTERPARTY_PER_DAY}} checks per day.</p>
+      <div class="bg-blue-950 border border-blue-800 rounded p-3 mb-6 flex items-start gap-2">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-blue-400 flex-shrink-0 mt-0.5"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <div class="text-xs text-blue-200"><strong class="text-blue-300">Privacy:</strong> if you paste an email address, the part before the @ is dropped in your browser before the request is sent, and again by the server. It is never logged, cached or sent anywhere. Only the domain is sent, to: {{COUNTERPARTY_SOURCES}}. Personal mailbox providers (gmail.com and the like) are answered with no lookup at all.</div>
+      </div>
+      <div class="flex flex-col sm:flex-row gap-3 mb-3">
+        <label for="cp-input" class="sr-only">Email address, domain or URL</label>
+        <input id="cp-input" type="text" autocomplete="off" spellcheck="false" placeholder="billing@supplier.com.ph, supplier.com.ph or https://supplier.com.ph"
+          class="flex-1 min-w-0 bg-gray-900 border border-gray-700 rounded px-4 py-2 text-sm focus:outline-none focus:border-amber-400 font-mono" />
+        <button id="cp-btn" class="bg-amber-400 text-gray-950 font-bold px-6 py-2 rounded text-sm hover:bg-amber-300 transition">Check</button>
+      </div>
+      <button class="sample-btn text-xs text-gray-500 hover:text-amber-400 transition mb-6"
+              data-sample="horsies.net" data-target="cp-input" data-trigger="cp-btn">
+        &#8627; Try sample (horsies.net)
+      </button>
+      <details class="bg-gray-900 border border-gray-800 rounded mb-6 text-xs text-gray-400">
+        <summary class="px-4 py-2 cursor-pointer text-gray-300">How to read a result</summary>
+        <div class="px-4 pb-4 space-y-2">
+          <p>The verdict is deterministic, from fixed rules, with no AI. It describes how consistent the public record is, never whether an organisation is honest. Every sentence links to the card it comes from.</p>
+          <p><strong class="text-gray-200">ESTABLISHED</strong>: registered at least 3 years and archived for at least 2. <strong class="text-gray-200">CONSISTENT</strong>: no warning sign. <strong class="text-gray-200">NEW</strong>: registered under 90 days ago. <strong class="text-gray-200">NEW, NO PRESENCE</strong>: under 180 days old with no live site and no archive captures. <strong class="text-gray-200">RE-REGISTERED</strong>: registered again more than 30 days after a website was first archived at the name, or the archived site's title changed completely across a gap of 12 months or more. <strong class="text-gray-200">IDENTITY CONFLICT</strong>: another domain publishes at least 2 of the same legal name, phone number, street address or licence number. <strong class="text-gray-200">INCONCLUSIVE</strong>: RDAP or DNS did not answer, or fewer than 3 of the 4 signal groups did.</p>
+          <p>Licence numbers are shown as the site publishes them. FalconEye does not check them with PCAB, SEC or DTI: none of those registries offers a documented public lookup that this release could use.</p>
+          <p>A "Refresh" on any card runs the whole check again and counts against the daily limit.</p>
+        </div>
+      </details>
+      <div id="cp-result" class="space-y-4"></div>
+    </div>
+
+    <!-- CASE FILE TAB (v3.40.0). Rendered by casefile.js. -->
+    <div id="tab-casefile" class="tab-content hidden">
+      <h2 class="text-lg font-bold mb-1">Case File</h2>
+      <p class="text-gray-400 text-sm mb-4">Collect results from any tab into one investigation. Each pin keeps the result exactly as it was received, its sources, a UTC time and a SHA-256. Time-stamp the case with an RFC 3161 time-stamp authority, export it as a .fecase file anyone can verify offline with openssl, and build a report that only states what the pins show.</p>
+      <div class="bg-blue-950 border border-blue-800 rounded p-3 mb-6 flex items-start gap-2">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-blue-400 flex-shrink-0 mt-0.5"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <div class="text-xs text-blue-200"><strong class="text-blue-300">Privacy:</strong> cases live only in this browser (IndexedDB) and in files you export. Nothing about a case is stored on the server. Pinning makes no network request. Third parties, only when you press the button: {{CASE_SENT}}. Clearing this site's data deletes your cases, so export anything you need to keep.</div>
+      </div>
+      <details class="bg-gray-900 border border-gray-800 rounded mb-6 text-xs text-gray-400">
+        <summary class="px-4 py-2 cursor-pointer text-gray-300">How Case File works</summary>
+        <div class="px-4 pb-4 space-y-2">
+          <p>Every result card in every tab has a "Pin to case" control. A pin stores the tab, your query, the API response as your browser received it, the sources named in it, the time in UTC, the FalconEye version and a SHA-256 of a canonical JSON form (keys sorted, no whitespace, UTF-8). A pin can be up to 2 MB and a case up to 50 MB.</p>
+          <p>The pivot graph is built from the pins: domains, IP addresses, ASNs, certificate fingerprints, Microsoft tenant IDs, email domains (never the part before the @) and URLs. Clicking a node opens a tab with the value filled in; it never runs the lookup for you.</p>
+          <p>"Timestamp this case" sends only the manifest's SHA-256. The server verifies the authority's token (imprint, signature and certificate chain) before it is kept. An export contains VERIFY.txt with the exact commands to check every hash and the token offline.</p>
+          <p>"Refresh all pins" re-runs each pin's original lookup, shows the cost first, keeps the old pin and adds a new version with a field-by-field list of what changed.</p>
+        </div>
+      </details>
+      <div id="casefile-body" class="space-y-4"></div>
+    </div>
+
     <div id="tab-sockpuppet" class="tab-content hidden">
       <h2 class="text-lg font-bold mb-1">Sock Puppet Generator</h2>
       <p class="text-gray-400 text-sm mb-1">Build a coherent fictional research persona: a Cover of structured surface fields and an optional Legend, the back-story that supports it. Fictional personas only, never impersonation of a real person. Authorized OSINT investigative use only.</p>
@@ -1696,7 +1748,7 @@
           <section>
             <h3 class="text-base font-bold text-white mb-2">Summary</h3>
             <p>FalconEye is a free, self-hosted OSINT investigator's toolkit. This policy explains what data we collect when you use the live instance at <code class="text-amber-300">{{SITE_HOST}}</code>, what we do with it, and who it is shared with.</p>
-            <p class="mt-2">Short version: input you submit is processed to produce analysis results, which are cached for between 30 minutes and 30 days depending on the tab (most for 6 to 24 hours). We do not maintain user accounts. We do not sell data. We do not run third-party advertising or analytics. The third parties that see your input are the OSINT data providers we query on your behalf (when applicable), Anthropic (only for LLM-powered tabs), the contact form's own service (only when you send a message) and Mailgun (only when the operator sends an abuse report).</p>
+            <p class="mt-2">Short version: input you submit is processed to produce analysis results, which are cached for between 30 minutes and 30 days depending on the tab (most for 6 to 24 hours). We do not maintain user accounts. We do not sell data. We do not run third-party advertising or analytics. The third parties that see your input are the OSINT data providers we query on your behalf (when applicable), Anthropic (only for LLM-powered tabs), the contact form's own service (only when you send a message), Mailgun (only when the operator sends an abuse report) and a time-stamp authority (only a case manifest's hash, only when you ask Case File for a time-stamp).</p>
           </section>
 
           <section>
@@ -1704,7 +1756,9 @@
             <ul class="list-disc list-inside space-y-2">
               <li><strong>Input you submit.</strong> Crypto addresses, domains, URLs, IPs, email headers, email bodies, file hashes, Telegram channel names, search goals. This is what the tool is for.</li>
               <li><strong>Uploaded files (Email Header and QR Analyzer tabs).</strong> Email .eml / .msg files and QR images are parsed or decoded on the server and not kept. A .msg file, and any upload over 1 MB, passes through a temporary file that is deleted as soon as it has been parsed. The file content is never logged. Image Search uploads are different: see the Image Search row in the table below.</li>
-              <li><strong>Source IP address.</strong> Stored for rate limiting by the LLM tabs, URL Expander, QR Analyzer, Username, Breach Check, Report Abuse, the Deep kit report, Route Map, Ransomware Watch searches, Attack Surface and Phishing Hunt. Other per-minute limits are counted in memory only. The IP is read from Cloudflare's <code class="text-amber-300">CF-Connecting-IP</code> header and stored in our SQLite database with a timestamp. Rows older than 48 hours (30 days for Attack Surface and Phishing Hunt) are deleted the next time that feature records a call.</li>
+              <li><strong>Source IP address.</strong> Stored for rate limiting by the LLM tabs, URL Expander, QR Analyzer, Username, Breach Check, Report Abuse, the Deep kit report, Route Map, Ransomware Watch searches, Attack Surface, Phishing Hunt, Counterparty Check, and Case File time-stamps and summaries. Other per-minute limits are counted in memory only. The IP is read from Cloudflare's <code class="text-amber-300">CF-Connecting-IP</code> header and stored in our SQLite database with a timestamp. Rows older than 48 hours (30 days for Attack Surface and Phishing Hunt) are deleted the next time that feature records a call.</li>
+              <li><strong>Counterparty Check.</strong> Only the domain is ever used. If you paste an email address, the part before the @ is dropped in your browser before the request is sent, and again by the server before anything else happens, so it is never logged, cached or sent to any third party. The result is cached for 24 hours under a keyed HMAC-SHA256 of the domain. A personal mailbox provider (gmail.com and the like) is answered with no lookup and nothing is stored.</li>
+              <li><strong>Case File.</strong> Cases, pins, notes, graphs and reports live only in your browser (IndexedDB) and in the files you export. The server stores no part of a case. When you ask for a time-stamp, the server receives only the case manifest's SHA-256 and forwards only that to the time-stamp authority; nothing is kept. When you ask for a summary (only where the operator has switched it on), the pin contents are sent once to Anthropic and are not stored or logged.</li>
               <li><strong>Abuse-report send audit (operator sends only).</strong> The Report Abuse cards compose a report you can copy and send from your own email. If the FalconEye operator sends one via Mailgun, an append-only audit row records the timestamp, source IP, recipient abuse-desk address, the reported target and category, the subject line, and the Mailgun message ID, never the report body or evidence.</li>
               <li><strong>nginx access logs.</strong> Standard web server logs: timestamp, source IP, requested URL, response status, user agent. The requested URL contains the value you looked up for tabs that put it in the address (IP Reputation, Domain Intelligence, Crypto, Company, hash lookups). Used for security monitoring and capacity planning. Rotated daily and kept for 14 days. The application server writes its own access log with the same request lines; it is also rotated daily and kept for 14 days.</li>
             </ul>
@@ -1714,7 +1768,7 @@
             <h3 class="text-base font-bold text-white mb-2">What we do NOT collect</h3>
             <ul class="list-disc list-inside space-y-2">
               <li>User accounts. There is no signup, no login, no profile.</li>
-              <li>Tracking cookies. FalconEye sets only functional cookies: <code class="text-amber-300">fe_theme</code> (your light/dark theme) and <code class="text-amber-300">fe_sidebar_collapsed</code> (whether the sidebar is collapsed), both set in your browser; <code class="text-amber-300">asm_grant</code>, set after you verify a domain for Attack Surface and valid for up to 30 days; and <code class="text-amber-300">asm_operator</code>, for the operator only. None of them is sent to any third party. Route Map keeps your rounded location or chosen city in your browser's local storage. (Cloudflare may set its own security cookies; see the Cloudflare section below.)</li>
+              <li>Tracking cookies. FalconEye sets only functional cookies: <code class="text-amber-300">fe_theme</code> (your light/dark theme) and <code class="text-amber-300">fe_sidebar_collapsed</code> (whether the sidebar is collapsed), both set in your browser; <code class="text-amber-300">asm_grant</code>, set after you verify a domain for Attack Surface and valid for up to 30 days; and <code class="text-amber-300">asm_operator</code>, for the operator only. None of them is sent to any third party. Route Map keeps your rounded location or chosen city in your browser's local storage. Case File keeps your cases in your browser's IndexedDB and remembers which case is open in local storage (<code class="text-amber-300">fe_case_active</code>). (Cloudflare may set its own security cookies; see the Cloudflare section below.)</li>
               <li>Browser fingerprints, device IDs, or behavioral analytics.</li>
               <li>Email addresses or personal identifiers, unless you voluntarily paste them as input.</li>
               <li>The raw content of uploaded .eml / .msg files or QR images after parsing.</li>
@@ -1727,10 +1781,10 @@
             <p>When you submit input, FalconEye:</p>
             <ol class="list-decimal list-inside space-y-2 mt-2">
               <li>Queries the relevant third-party data providers and assembles the result</li>
-              <li>Stores the assembled result in a local cache for a fixed time that depends on the tab: 24 hours for Email Header, Dork Generator, Script Decoder and Image Search; 6 hours for IP Reputation, Domain Intelligence, Telegram and Company; 30 days for Route Map router hostnames; shorter for news and the threat pulse</li>
+              <li>Stores the assembled result in a local cache for a fixed time that depends on the tab: 24 hours for Email Header, Dork Generator, Script Decoder, Image Search and Counterparty Check; 6 hours for IP Reputation, Domain Intelligence, Telegram and Company; 30 days for Route Map router hostnames; shorter for news and the threat pulse</li>
               <li>Returns the result to your browser</li>
             </ol>
-            <p class="mt-2">Email Header, Dork Generator, Script Decoder and Breach Check email lookups are cached under a SHA-256 hash of the input. The other caches are keyed by the input itself (the IP, domain, handle or keyword). An expired result is no longer served, but it stays in the database until the same lookup overwrites it. The Company tab also saves each dossier it builds to disk, with the domain and the time (nothing about you or your IP address), and deletes it after {{PROSPECT_RETENTION_DAYS}} days; the check runs every 15 minutes.</p>
+            <p class="mt-2">Email Header, Dork Generator, Script Decoder and Breach Check email lookups are cached under a SHA-256 hash of the input, and Counterparty Check under a keyed HMAC-SHA256 of the domain. The other caches are keyed by the input itself (the IP, domain, handle or keyword). An expired result is no longer served, but it stays in the database until the same lookup overwrites it. The Company tab also saves each dossier it builds to disk, with the domain and the time (nothing about you or your IP address), and deletes it after {{PROSPECT_RETENTION_DAYS}} days; the check runs every 15 minutes.</p>
             <p class="mt-2">For uploaded files specifically: the parsed text proceeds through the normal cache pipeline above.</p>
             <p class="mt-2"><strong class="text-gray-200">Attack Surface and Phishing Hunt are one-time assessments.</strong> When you run an Attack Surface scan (on a domain you verified) or a Phishing Hunt (on a brand keyword, which needs no verification), the results are shown once and offered as a PDF, then deleted from the server when the PDF download completes, or otherwise by the sweep that runs every 15 minutes once the result is an hour old (at most about 75 minutes after the run). FalconEye keeps no scan or hunt results, no result history and no "my domains" view. What it keeps of each run is a run record (time, mode, counts) and an audit row (counts and, for an Attack Surface operator scan, the engagement reference). In both, the domain, or the Hunt keyword and any legitimate domain you gave, is stored only as HMAC-SHA256 under a secret key held on the server once the run has finished: not in plain text, and not as a plain hash that a guessed keyword could be checked against. The Hunt also keeps its certificate-transparency lookup for the keyword and its RDAP and legitimate-site lookups for the domains, in plain text. For Attack Surface, the access grant lasts up to 30 days or until you revoke it. Revoking deletes every record FalconEye holds for the domain, immediately: the grants, the domain and verification records (including the notification address you gave), the run records and audit rows, any result not yet downloaded and the per-domain rate-limit counters. Without a revoke, the domain and verification records and the run records are kept. Monitoring has been removed from the public product.</p>
           </section>
@@ -1863,6 +1917,16 @@
                   <td class="py-2 font-mono">the target you entered</td>
                   <td class="py-2"><strong class="text-amber-300">RIPE Atlas, publicly.</strong> A trace is run by an Atlas probe and the measurement, including the target, is published in RIPE Atlas's public measurement database. Your coordinates are <em>not</em> sent: the probe is chosen by AS number and country only. Do not trace targets you need to keep confidential.</td>
                 </tr>
+                <tr class="border-b border-gray-800">
+                  <td class="py-2">Counterparty Check</td>
+                  <td class="py-2 font-mono">the domain only (never the part of an email address before the @)</td>
+                  <td class="py-2">{{COUNTERPARTY_SENT}}. A personal mailbox provider is sent to no one.</td>
+                </tr>
+                <tr class="border-b border-gray-800">
+                  <td class="py-2">Case File</td>
+                  <td class="py-2 font-mono">only when you press the button</td>
+                  <td class="py-2">{{CASE_SENT}}. Pinning, the graph, exports, imports and reports stay in your browser.</td>
+                </tr>
                 <tr>
                   <td class="py-2">Company</td>
                   <td class="py-2 font-mono">domain</td>
@@ -1873,7 +1937,7 @@
 
             <p class="mt-3">The Route Map tab asks your browser for your location, through the browser's own permission popup, so the map can start where you are and so a nearby Atlas probe can be chosen. Your coordinates are rounded to about 10 km <em>in your browser</em> before they are sent, are used only to render that one result, are never written to our database, and are never passed to RIPE Atlas. They are held with a pending upload or trace for up to 10 minutes and travel only inside request bodies, never in a request address, so they do not appear in the server's request logs. Declining is fine: you pick a city instead, from a list bundled with FalconEye that needs no request at all. Your rounded location or chosen city is remembered in your own browser's local storage.</p>
 
-            <p class="mt-3">The LLM-powered tabs (Email Header, Dork Generator, Script Decoder, and the Sock Puppet Generator Legend) send your input to Anthropic's API (Claude Haiku 4.5). The Sock Puppet Legend sends only the fictional Cover FalconEye generated for you, never anything about you, and only when the Legend option is ticked or the chosen country has no offline name data (the name then comes from the Legend). It is capped per IP per 24 hours. Anthropic's data handling policy is at <a href="https://www.anthropic.com/legal/privacy" class="text-amber-400 hover:text-amber-300" target="_blank" rel="noopener noreferrer">anthropic.com/legal/privacy</a>. At the time of writing, Anthropic does not use API input to train their models by default.</p>
+            <p class="mt-3">The LLM-powered tabs (Email Header, Dork Generator, Script Decoder, the Sock Puppet Generator Legend and, where the operator has switched it on, the Case File summary) send your input to Anthropic's API (Claude Haiku 4.5). The Case File summary sends the contents of your pins only when you press its button. The Sock Puppet Legend sends only the fictional Cover FalconEye generated for you, never anything about you, and only when the Legend option is ticked or the chosen country has no offline name data (the name then comes from the Legend). It is capped per IP per 24 hours. Anthropic's data handling policy is at <a href="https://www.anthropic.com/legal/privacy" class="text-amber-400 hover:text-amber-300" target="_blank" rel="noopener noreferrer">anthropic.com/legal/privacy</a>. At the time of writing, Anthropic does not use API input to train their models by default.</p>
           </section>
 
           <section>
@@ -2018,6 +2082,9 @@
 </div>
 
   <script src="/static/lib/jspdf.umd.min.js"></script>
-  <script src="/static/app.js?v=3.39.0"></script>
+  <script src="/static/lib/jszip.min.js"></script>
+  <script src="/static/app.js?v=3.40.0"></script>
+  <script src="/static/casefile.js?v=3.40.0"></script>
+  <script src="/static/counterparty.js?v=3.40.0"></script>
 </body>
 </html>

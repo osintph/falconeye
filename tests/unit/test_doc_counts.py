@@ -154,6 +154,10 @@ MCP_COUNT_SURFACES = {
     "README opening paragraph": (README, r"({n}) of the tabs are also exposed as MCP tools"),
     "docs/mcp.md": (MCP_DOC, r"serves ({n}) FalconEye tools"),
     "docs/deploy-runbook.md": (RUNBOOK, r"serves ({n}) tabs as MCP tools"),
+    # v3.40.0: the JSON-LD featureList said "ten" after the count moved on; every
+    # place the page states the count is a surface.
+    "index.html JSON-LD": (INDEX, r"MCP server: ({n}) of the tabs exposed as tools"),
+    "docs/mcp.md tab ratio": (MCP_DOC, r"So ({n}) of the \d+ investigative tabs have a tool"),
 }
 
 
