@@ -24,7 +24,7 @@ budget.
 | `qr_analyze` | local image path or base64 data URI | `POST /api/qr/decode` | no |
 | `ransomware_watch_search` | search term, 3+ chars | `GET /api/ransomware/search` | 1 h |
 | `route_map` | a pasted traceroute (tracert/traceroute/mtr) | `POST /api/routemap/analyze` | no |
-| `asm_discover` | a domain + an engagement reference | `POST /api/asm/mcp/discover` | no |
+| `asm_discover` | a domain; for a domain not verified in the tab, operator key, TOTP code and engagement reference | `POST /api/asm/mcp/discover` | no |
 | `phishing_hunt` | a brand keyword (+ optional legit domain) | `POST /api/hunt/mcp` | no |
 | `counterparty_check` | a domain, URL or email address (+ optional refresh) | `POST /api/counterparty/check` | 24 h |
 
@@ -33,15 +33,43 @@ transport, so the per-IP rate limits, the SSRF guard, the MIME and size caps, th
 prompt-safety wrapping and the output sanitisation all apply unchanged, and a
 tool returns exactly the JSON the HTTP API returns.
 
-**`asm_discover` is operator-gated; `phishing_hunt` is public.** The Attack
-Surface discovery route returns 404 unless `ASM_MCP_OPERATOR` is true, and that
-variable must be set in **this MCP server's own process environment only**, never
-in the web app's gunicorn/systemd environment, so the operator path cannot be
-reached from the browser even with a forged header. `asm_discover` also requires a
-non-empty `engagement_reference` and refuses blocked, free-mail and public-suffix
-domains; unlike the interactive operator unlock in the UI it does not override the
-block list. `phishing_hunt` is not gated: it only checks `HUNT_ENABLED` and the
-public per-IP daily cap, runs inline and stores nothing (no job row, cache or PDF).
+**Parity is tested (v3.40.3).** `tests/unit/test_mcp_parity.py` runs every tool
+and its web endpoint, driven the way the browser drives it, against the same
+recorded or stubbed inputs, and fails if the two results differ in anything but
+the per-run identity, clock and per-caller quota fields it lists. It also fails if
+a tool is added without a parity test. It exists because `asm_discover` returned
+no hosts and no findings from v3.38.0 to v3.40.2 while the web tab worked: its
+route read the durable host and findings tables, which the one-time pipeline
+stopped writing in v3.38.0. In the same release, an error answered as
+`{"error": ...}` (the Attack Surface, Hunt, Counterparty and other feature routes)
+now reaches the client with its own message; before, only FastAPI's `detail` was
+read and every such error came back as "request rejected".
+
+**`asm_discover` sits behind the web tab's own gate (v3.40.3); `phishing_hunt` is
+public.** The Attack Surface discovery route returns 404 unless `ASM_MCP_OPERATOR`
+is true, and that variable must be set in **this MCP server's own process
+environment only**, never in the web app's gunicorn/systemd environment. The switch
+only makes the route exist; it authorizes nothing. A run is allowed exactly when
+the web tab would allow it:
+
+- **Ownership.** The domain's owner verified it in the Attack Surface tab (DNS TXT
+  record or role email) and the grant is still live. A DNS grant is re-checked
+  before the run, as the web scan re-checks it, so a removed TXT record ends it.
+  Pass just the domain.
+- **Operator.** Pass `operator_key` and `operator_code` (the current TOTP code),
+  plus a non-empty `engagement_reference`. They are checked by the same code as
+  the web unlock: the key hash, the TOTP window, `ASM_OPERATOR_ALLOWED_CIDRS`
+  (MCP calls arrive from 127.0.0.1, so include `127.0.0.1/32` if you set a list),
+  the failure lockout, the audit row and the notice email.
+
+Anything else is refused with `needs_verification`. Before v3.40.3 setting
+`ASM_MCP_OPERATOR` made every call operator context, so MCP was a way around
+verification; it no longer is. Blocked, free-mail and public-suffix domains are
+refused on both paths: unlike the interactive operator unlock in the UI there is
+no retype confirmation. The run goes through the tab's job runner and the
+response is the tab's own result view. `phishing_hunt` is not gated: it only
+checks `HUNT_ENABLED` and the public per-IP daily cap, runs inline and stores
+nothing (no job row, cache or PDF).
 
 **`counterparty_check` (v3.40.0) takes a domain, a URL or an email address, and
 uses the domain only.** For an email address the tool itself drops everything up
@@ -55,12 +83,12 @@ each verdict sentence with the card it comes from, "N of M sources responded"
 `failed_note` naming any snapshot that failed, and the title test reports
 `"evidence": "not_run"` when a failed fetch kept it from running), and the
 evidence for every card. A fresh check counts against `COUNTERPARTY_PER_DAY`
-(in-process calls share the "unknown" client bucket, as for every tool); a cached
+(in-process calls share the 127.0.0.1 client bucket, as for every tool); a cached
 result does not. It checks organisations, never people. Case File is not exposed
 over MCP in this release.
 
-**What `asm_discover` leaves behind (v3.39.0).** It runs as an operator scan
-through the normal job row, so once it finishes the `asm_scans` row and the audit
+**What `asm_discover` leaves behind (v3.39.0).** It runs through the normal job
+row (an operator scan with credentials, an owner scan with a grant), so once it finishes the `asm_scans` row and the audit
 row hold the domain only as HMAC-SHA256 under `FE_HASH_KEY`, as for a scan from
 the tab; the engagement reference stays as given. The tool's response still names
 the domain you passed. It also writes the domain in plain text to the
@@ -219,16 +247,49 @@ perfectly good stdio pipe, so a client on a laptop can drive an instance on a VP
 **without opening a port, adding an auth layer or exposing anything**:
 
 ```bash
-claude mcp add falconeye -- ssh -T -q -p 22 user@your-vps \
+claude mcp add falconeye -- ssh -T -q -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519 \
+  -p 22 user@your-vps \
   'cd /opt/falconeye/app_src && set -a && . /opt/falconeye/.env && set +a && \
    exec /opt/falconeye/mcp-venv/bin/python -m app.mcp_server'
 ```
 
-Three details matter:
+Use your own host, port, user and key. **On the public instance (vps-e7d7933f)
+SSH is reachable over the tailnet only**, so its registration names the tailnet
+address and port, never the public IP:
+
+```bash
+claude mcp add falconeye -- ssh -T -q -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519 \
+  -p 9999 ubuntu@100.70.63.15 \
+  'cd /opt/falconeye/app_src && set -a && . /opt/falconeye/staging.env && set +a && \
+   exec /opt/falconeye/mcp-venv/bin/python -m app.mcp_server'
+```
+
+and the matching Claude Desktop entry:
+
+```json
+{
+  "mcpServers": {
+    "falconeye": {
+      "command": "ssh",
+      "args": ["-T", "-q", "-o", "IdentitiesOnly=yes", "-i", "~/.ssh/id_ed25519",
+               "-p", "9999", "ubuntu@100.70.63.15",
+               "cd /opt/falconeye/app_src && set -a && . /opt/falconeye/staging.env && set +a && exec /opt/falconeye/mcp-venv/bin/python -m app.mcp_server"]
+    }
+  }
+}
+```
+
+The Mac must be on the tailnet for either to connect. Check the registration
+with `claude mcp get falconeye`.
+
+Four details matter:
 
 - **`-T`** disables TTY allocation. A pty would mangle the byte stream: the
   protocol needs raw newline-delimited JSON on stdout, and a terminal layer
   rewrites line endings.
+- **`-o IdentitiesOnly=yes -i <key>`** offers exactly one key. Without it SSH
+  offers every key the agent holds, and a host with fail2ban or CrowdSec counts
+  each refused key as a failed login.
 - **`-q`** suppresses SSH's own chatter. SSH writes banners and warnings to
   stderr, which the binding allows, but quiet keeps the client's log readable.
 - **`set -a; . /opt/falconeye/.env; set +a`** loads the same environment the
@@ -270,6 +331,9 @@ runner handles.
 |---|---|
 | `Directory 'app/static' does not exist` | started outside the checkout with an old copy; the module chdirs to its own package root, so this means `app/` is not next to `app/mcp_server.py` |
 | `unable to open database file` | `FALCONEYE_DB` unset or not writable by this user |
-| Tool returns `HTTP 429: Daily limit reached` | the tab's own per-day cap; MCP calls share the "unknown" IP bucket |
+| Tool returns `HTTP 429: Daily limit reached` | the tab's own per-day cap; MCP calls share the 127.0.0.1 bucket |
+| `asm_discover` returns `HTTP 403: Ownership of this domain is not verified` | verify the domain in the Attack Surface tab, or pass `operator_key`, `operator_code` and `engagement_reference` |
+| `asm_discover` returns `HTTP 403: Operator mode is not available to this caller` | operator mode is not configured, or `ASM_OPERATOR_ALLOWED_CIDRS` is set without `127.0.0.1/32` |
+| The client shows the server as failed after an upgrade | `upgrade.sh` reinstalls the MCP venv, which ends the running server process; reconnect (`/mcp` in Claude Code, or restart Claude Desktop) |
 | Tool returns `HTTP 503: ... not configured` | the key that tab needs is missing from the environment the server was launched with |
 | Client reports a JSON parse error on every call | something wrote to stdout; check for a `print()` or a new log handler |

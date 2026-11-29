@@ -80,7 +80,7 @@
     "license": "https://www.gnu.org/licenses/agpl-3.0.html",
     "author": { "@type": "Organization", "name": "{{OPERATOR_NAME}}", "url": "{{OPERATOR_URL}}" },
     "publisher": { "@type": "Organization", "name": "{{OPERATOR_NAME}}", "url": "{{OPERATOR_URL}}" },
-    "softwareVersion": "3.40.2",
+    "softwareVersion": "3.40.3",
     "featureList": [
       "Counterparty Check, is the organisation behind an email domain consistent with what it claims: registration, archive history, mail, website, identity strings and identity collisions, with a deterministic verdict",
       "Case File, pin results from every tab with SHA-256 hashes, RFC 3161 time-stamps, a pivot graph, and .fecase export verifiable offline with openssl",
@@ -156,7 +156,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
   <!-- topojson-client vendored locally (self-hosted, no CDN) for the Ransomware Watch world map -->
   <script src="/static/lib/topojson-client.min.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=3.40.2" />
+  <link rel="stylesheet" href="/static/style.css?v=3.40.3" />
 </head>
 <body class="bg-gray-950 text-gray-100 min-h-screen font-mono flex flex-col">
 
@@ -1381,7 +1381,7 @@
       <p class="text-gray-400 text-sm mb-4">Map the internet-facing surface of a domain you control: subdomains, live hosts, certificates, open services and takeover risk. Passive discovery uses {{ASM_SOURCES}}. Prove control of the domain first (DNS record or a role-address email), or use operator mode for an authorised engagement.</p>
       <div class="bg-blue-950 border border-blue-800 rounded p-3 mb-6 flex items-start gap-2">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-blue-400 flex-shrink-0 mt-0.5"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-        <div class="text-xs text-blue-200"><strong class="text-blue-300">Privacy:</strong> a scan sends the domain to {{ASM_ALL_SOURCES}}. A scan is a one-time assessment: results are shown once and delivered as a PDF, then deleted from the server when the PDF download completes, or otherwise by the sweep that runs every 15 minutes once the result is an hour old (at most about 75 minutes after the run). FalconEye keeps no scan results, no result history and no "my domains" view. What it keeps is a run record (time, mode, counts) and an audit row (counts and, in operator mode, the engagement reference), in which the domain is stored only as a keyed HMAC-SHA256 once the run has finished, never in plain text. The access grant lasts up to 30 days or until you revoke it in this tab (or from the emailed link, for email verification). Revoking deletes every record FalconEye holds for the domain, immediately: the grants, the domain and verification records, the run records and audit rows, any result not yet downloaded and the per-domain rate-limit counters. Without a revoke, the domain and verification records (with the domain and any notification address in plain text) and the run records are kept.</div>
+        <div class="text-xs text-blue-200"><strong class="text-blue-300">Privacy:</strong> a scan sends the domain to {{ASM_ALL_SOURCES}}. A scan is a one-time assessment: results are shown once and delivered as a PDF, then deleted from the server when the PDF download completes, or otherwise by the sweep that runs every 15 minutes once the result is an hour old (at most about 75 minutes after the run). FalconEye keeps no scan results, no result history and no "my domains" view. What it keeps is a run record (time, mode, counts) and an audit row (counts and, in operator mode, the engagement reference), in which the domain is stored only as a keyed HMAC-SHA256 once the run has finished, never in plain text. The operator of this instance can also start a scan of your domain from their own MCP client while your verification is live, under the same checks as this tab (a DNS verification is re-checked first); revoking ends that too. The access grant lasts up to 30 days or until you revoke it in this tab (or from the emailed link, for email verification). Revoking deletes every record FalconEye holds for the domain, immediately: the grants, the domain and verification records, the run records and audit rows, any result not yet downloaded and the per-domain rate-limit counters. Without a revoke, the domain and verification records (with the domain and any notification address in plain text) and the run records are kept.</div>
       </div>
       <div class="flex gap-3 mb-3">
         <input id="asm-input" type="text" placeholder="e.g. example.com"
@@ -1786,7 +1786,7 @@
               <li>Stores the assembled result in a local cache for a fixed time that depends on the tab: 24 hours for Email Header, Dork Generator, Script Decoder, Image Search and Counterparty Check; 6 hours for IP Reputation, Domain Intelligence, Telegram and Company; 30 days for Route Map router hostnames; shorter for news and the threat pulse</li>
               <li>Returns the result to your browser</li>
             </ol>
-            <p class="mt-2">Email Header, Dork Generator, Script Decoder and Breach Check email lookups are cached under a SHA-256 hash of the input, and Counterparty Check under a keyed HMAC-SHA256 of the domain. The other caches are keyed by the input itself (the IP, domain, handle or keyword). An expired result is no longer served, but it stays in the database until the same lookup overwrites it, except Counterparty Check results, which the 15-minute sweep deletes once they are past 24 hours. The Company tab also saves each dossier it builds to disk, with the domain and the time (nothing about you or your IP address), and deletes it after {{PROSPECT_RETENTION_DAYS}} days; the check runs every 15 minutes.</p>
+            <p class="mt-2">Email Header, Dork Generator, Script Decoder and Breach Check email lookups are cached under a SHA-256 hash of the input, and Counterparty Check under a keyed HMAC-SHA256 of the domain. The other caches are keyed by the input itself (the IP, domain, handle or keyword). An expired result is no longer served, but it stays in the database until the same lookup overwrites it, except Counterparty Check results, which the 15-minute sweep deletes once they are past 24 hours, and IP Reputation and Domain Intelligence results, which it deletes once they are past 6 hours. A result written by an earlier version of the code is never served after an upgrade, and the sweep deletes it. The Company tab also saves each dossier it builds to disk, with the domain and the time (nothing about you or your IP address), and deletes it after {{PROSPECT_RETENTION_DAYS}} days; the check runs every 15 minutes.</p>
             <p class="mt-2">For uploaded files specifically: the parsed text proceeds through the normal cache pipeline above.</p>
             <p class="mt-2"><strong class="text-gray-200">Attack Surface and Phishing Hunt are one-time assessments.</strong> When you run an Attack Surface scan (on a domain you verified) or a Phishing Hunt (on a brand keyword, which needs no verification), the results are shown once and offered as a PDF, then deleted from the server when the PDF download completes, or otherwise by the sweep that runs every 15 minutes once the result is an hour old (at most about 75 minutes after the run). FalconEye keeps no scan or hunt results, no result history and no "my domains" view. What it keeps of each run is a run record (time, mode, counts) and an audit row (counts and, for an Attack Surface operator scan, the engagement reference). In both, the domain, or the Hunt keyword and any legitimate domain you gave, is stored only as HMAC-SHA256 under a secret key held on the server once the run has finished: not in plain text, and not as a plain hash that a guessed keyword could be checked against. The Hunt also keeps its certificate-transparency lookup for the keyword and its RDAP and legitimate-site lookups for the domains, in plain text. For Attack Surface, the access grant lasts up to 30 days or until you revoke it. Revoking deletes every record FalconEye holds for the domain, immediately: the grants, the domain and verification records (including the notification address you gave), the run records and audit rows, any result not yet downloaded and the per-domain rate-limit counters. Without a revoke, the domain and verification records and the run records are kept. Monitoring has been removed from the public product.</p>
           </section>
@@ -2085,8 +2085,8 @@
 
   <script src="/static/lib/jspdf.umd.min.js"></script>
   <script src="/static/lib/jszip.min.js"></script>
-  <script src="/static/app.js?v=3.40.2"></script>
-  <script src="/static/casefile.js?v=3.40.2"></script>
-  <script src="/static/counterparty.js?v=3.40.2"></script>
+  <script src="/static/app.js?v=3.40.3"></script>
+  <script src="/static/casefile.js?v=3.40.3"></script>
+  <script src="/static/counterparty.js?v=3.40.3"></script>
 </body>
 </html>

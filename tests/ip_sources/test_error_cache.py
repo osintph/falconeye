@@ -121,7 +121,7 @@ def _row(ip=IP):
     conn = sqlite3.connect(os.getenv("FALCONEYE_DB", "/tmp/falconeye_test.db"))
     conn.row_factory = sqlite3.Row
     row = conn.execute(
-        "SELECT response_json, fetched_at FROM ip_intel_cache WHERE ip = ?", (ip,)
+        "SELECT response_json, fetched_at FROM ip_intel_cache WHERE ip = ?", (ip_intel.cache_key(ip),)
     ).fetchone()
     conn.close()
     return (json.loads(row["response_json"]), row["fetched_at"]) if row else (None, None)
@@ -209,7 +209,8 @@ def test_a_source_that_keeps_failing_does_not_extend_the_row(core, monkeypatch):
 
     import os
     conn = sqlite3.connect(os.getenv("FALCONEYE_DB", "/tmp/falconeye_test.db"))
-    conn.execute("UPDATE ip_intel_cache SET fetched_at = datetime('now', '-3 hours') WHERE ip = ?", (IP,))
+    conn.execute("UPDATE ip_intel_cache SET fetched_at = datetime('now', '-3 hours') WHERE ip = ?",
+                 (ip_intel.cache_key(IP),))
     conn.commit()
     conn.close()
     _, aged = _row()

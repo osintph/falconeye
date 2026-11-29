@@ -37,6 +37,8 @@ PR checklist:
 - [ ] If you added user-facing functionality, update the README's tab list and sitemap.xml
 - [ ] If you added an LLM-powered feature, follow the safeguard pattern: hardcoded model, per-IP daily rate limit, env kill switch, prompt caching
 - [ ] If you changed anything under `app/counterparty/` that can alter what a check returns (or Hunt's `detect_parked`), bump `COUNTERPARTY_LOGIC_VERSION` in `app/counterparty/__init__.py` and run `python -m tests.counterparty.test_logic_version --refresh`. The cache key carries that number, so old results are never served after an upgrade; `tests/counterparty/test_logic_version.py` fails if you forget
+- [ ] Same rule for IP Reputation and Domain Intel: if you changed `app/routers/ip_intel.py`, `app/ip_sources/`, `app/utils/abusech.py`, `app/routers/domain_intel.py` or `app/utils/domain.py` in a way that can alter a cached result, bump `IP_INTEL_LOGIC_VERSION` or `DOMAIN_INTEL_LOGIC_VERSION` in `app/logic_versions.py` and run `python -m tests.unit.test_cache_logic_versions --refresh`. Never ship a cache-flush release action or a manual flush step instead; `tests/unit/test_cache_logic_versions.py` fails if you forget.
+- [ ] A new or changed MCP tool keeps its parity test in `tests/unit/test_mcp_parity.py` green: the tool and its web endpoint, driven as the browser drives it, must return the same result on the same inputs.
 - [ ] Tested locally with `uvicorn app.main:app --reload`
 - [ ] No secrets, API keys, or operator hostnames committed
 

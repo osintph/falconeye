@@ -82,7 +82,8 @@ both failing only later:
 - a shared library **dlopened at runtime through ctypes**, which fails at import
 - a **binary invoked as a subprocess**, which fails when the feature is used
 
-Compiled extension modules are not the problem. The wheels for `lxml`, `Pillow`
+Compiled extension modules are not the problem. The wheels for `lxml` (6.2.0 from
+v3.40.3), `Pillow`
 and `rapidfuzz` statically link what they need, verified with `ldd` against the
 installed venv: every `.so` resolves only `libc`, `libm`, `libstdc++`, `libgcc_s`
 and `libz`, all of which are on any Ubuntu. So the full list is short:
@@ -215,7 +216,7 @@ from `scripts/lib/common.sh`. Doing it by hand means doing exactly these.
 variable other than the two keys, never replaces the vhost or a certificate, and
 copies the unit, the timers and the snippets only when they changed.
 
-### What the live server relies on, and who installs it (v3.40.1 audit, updated v3.40.2)
+### What the live server relies on, and who installs it (v3.40.1 audit, updated v3.40.2 and v3.40.3)
 
 | Item | Needed by | `provision.sh` installs it | Fixed in v3.40.1 |
 |---|---|---|---|
@@ -226,7 +227,7 @@ copies the unit, the timers and the snippets only when they changed.
 | nginx | the web server | yes | yes (was never installed by a script) |
 | sqlite3, curl, openssl, ca-certificates | release actions, checks, certificates, `.fecase` verification | yes | yes |
 | nodejs | the Case File XSS test on the server | yes | yes |
-| App venv packages (`requirements.txt`) | the app | yes | no (already) |
+| App venv packages (`requirements.txt`) | the app | yes (v3.40.3: lxml 6.2.0, reinstalled by `upgrade.sh` because the file changed) | no (already) |
 | pytest (`requirements-test.txt`) | the test suite on the box | yes | yes (was installed by hand on the live box) |
 | The MCP venv and its packages | the MCP server | yes | yes (was a manual step) |
 | Service user | every unit (`User=ubuntu`) | yes, created when missing | yes |
@@ -252,6 +253,7 @@ copies the unit, the timers and the snippets only when they changed.
 | `/etc/cron.d/refresh-cf-cidr`, `/usr/local/bin/refresh-cf-cidr.sh`, `/etc/nginx/cloudflare-cidrs.conf` | nothing: it wrote `set_real_ip_from` lines no nginx file included | no | **v3.40.2**: retired by `fe_install_cf_ips` (moved into `/opt/falconeye/backups/retired-cf-cidr-<time>/`, not deleted) when nothing in nginx includes its output |
 | The `falconeye` system user on the live box | nothing: every unit runs as `ubuntu` | no | left alone, unused |
 | Host security agents, SSH and firewall configuration | the host | **no, deliberately** | outside FalconEye |
+| The MCP client registration (`claude mcp add`, `claude_desktop_config.json`) | an operator's own machine driving the box over SSH | **no**: it lives on the client, see `docs/mcp.md` | v3.40.3: the documented form names the tailnet address and offers one key |
 
 ## Ownership invariant (root cause of past deploy friction, normalized 2026-07-25)
 
@@ -327,6 +329,19 @@ Author on the Mac (`/Users/sigmund/code/falconeye`); the VPS checkout is a mirro
    upgrade and no flush or release action is needed; the sweep deletes the old
    rows after `COUNTERPARTY_CACHE_HOURS`. `tests/counterparty/test_logic_version.py`
    fails when the files change and the number does not.
+
+   **IP Reputation and Domain Intel logic versions (v3.40.3).** The same rule for
+   the other two result caches. If the release changes anything that can alter
+   what an IP or Domain lookup returns (`app/routers/ip_intel.py`,
+   `app/ip_sources/`, `app/utils/abusech.py`; `app/routers/domain_intel.py`,
+   `app/utils/domain.py`), bump `IP_INTEL_LOGIC_VERSION` or
+   `DOMAIN_INTEL_LOGIC_VERSION` in `app/logic_versions.py` and run
+   `python -m tests.unit.test_cache_logic_versions --refresh`. The number is the
+   key prefix (`v<N>|<ip>`, `v<N>|<domain>`), so old rows never match after the
+   upgrade, and the sweep deletes them. No release action, no flush step in the
+   notes: the 3.34.0 and 3.34.1 flush actions are the last of their kind.
+   `tests/unit/test_cache_logic_versions.py` fails when the files change and the
+   number does not.
 
    From v3.38.28 the three `index.html` spots are also checked on the box:
    `upgrade.sh` and `provision.sh` fetch the served page after the health check
@@ -1234,7 +1249,16 @@ sudo /opt/falconeye/mcp-venv/bin/pip install 'mcp==2.2.0'
 ```
 
 Full setup, the exact `claude mcp add` command, the Claude Desktop config and the
-troubleshooting table are in `docs/mcp.md`.
+troubleshooting table are in `docs/mcp.md`. On the public instance SSH is reachable
+over the tailnet only, so a client registration names the tailnet address and
+port (see "Driving a remote instance over SSH" there).
+
+`asm_discover` (v3.40.3) runs only under the Attack Surface tab's own gate: a
+domain verified in the tab with a live grant, or `operator_key` and
+`operator_code` plus an engagement reference, checked by the unlock route's code.
+`ASM_MCP_OPERATOR=true` in the MCP server's environment only turns the route on.
+MCP calls arrive from 127.0.0.1, so if `ASM_OPERATOR_ALLOWED_CIDRS` is set, add
+`127.0.0.1/32` to it to use operator scans over MCP.
 
 ## Hudson Rock (optional, best effort)
 
@@ -1819,6 +1843,8 @@ makes the unit fail (`systemctl status falconeye-sweep`):
 | dossiers | Company dossiers (row and JSON file), and orphan JSON files, older than the retention | `PROSPECT_RETENTION_DAYS` (30) |
 | image_temp | Image Search temp files older than their 15-minute lifetime | fixed |
 | counterparty_cache (v3.40.2) | Counterparty Check results older than the cache lifetime, including rows from an older logic version | `COUNTERPARTY_CACHE_HOURS` (24) |
+| ip_intel_cache (v3.40.3) | IP Reputation results older than 6 hours, and every row of another logic version (on the first sweep after upgrading to 3.40.3, every row from 3.40.2 or earlier) | fixed, 6 hours |
+| domain_intel_cache (v3.40.3) | Domain Intel results older than 6 hours, and every row of another logic version | fixed, 6 hours |
 
 The service also cleans `image_temp` at startup (each gunicorn worker on import),
 so a restart no longer orphans a file whose cleanup task it killed.

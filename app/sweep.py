@@ -16,6 +16,9 @@ status is non-zero if any failed, so `systemctl status falconeye-sweep` shows it
      died mid-flight), replaced with their HMAC.
   3. Company dossiers older than PROSPECT_RETENTION_DAYS (default 30).
   4. Image Search temp files older than their 15-minute lifetime.
+  5. Counterparty results past COUNTERPARTY_CACHE_HOURS (v3.40.2).
+  6. IP Reputation and Domain Intel cache rows past their 6-hour TTL, and rows
+     keyed by any other logic version (v3.40.3, app/logic_versions.py).
 
 No em dashes in this module.
 """
@@ -62,11 +65,21 @@ def run() -> int:
         from app.routers import counterparty
         return counterparty.sweep_expired()
 
+    def _ip_intel():
+        from app.routers import ip_intel
+        return ip_intel.sweep_cache()
+
+    def _domain_intel():
+        from app.routers import domain_intel
+        return domain_intel.sweep_cache()
+
     part("results", _results)
     part("redacted_runs", _redact)
     part("dossiers", _dossiers)
     part("image_temp", _image_temp)
     part("counterparty_cache", _counterparty)
+    part("ip_intel_cache", _ip_intel)
+    part("domain_intel_cache", _domain_intel)
     log.info("sweep done %s", " ".join(f"{k}={v}" for k, v in results.items()))
     return 1 if failed else 0
 

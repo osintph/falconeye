@@ -1,0 +1,10 @@
+{
+  "domain_intel": {
+    "version": 1,
+    "sha256": "3ea311068c98d17c8707e770150cba91250ea98f5d322b9801cfaac11edf3635"
+  },
+  "ip_intel": {
+    "version": 1,
+    "sha256": "62888ca0633936761b66d0345a32e345ceb2738d63eb3299429e1ca1b0198bca"
+  }
+}

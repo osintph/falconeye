@@ -25,8 +25,8 @@ HTTP API returns, unchanged.
 
 Two consequences worth knowing:
 
-- The rate limits key on the client IP, and an in-process call has no peer
-  address, so every MCP call shares the "unknown" bucket. That is the correct
+- The rate limits key on the client IP, and an in-process call arrives from
+  httpx's ASGI transport as 127.0.0.1, so every MCP call shares that bucket. That is the correct
   behaviour for a single-operator server: the caps still bound how much of an
   upstream quota (or LLM budget) one session can spend.
 - Two tools spend money. script_decode and email_header_analyze call Anthropic
@@ -113,7 +113,17 @@ async def _request(method: str, path: str, *, params: dict | None = None,
         payload = {"detail": (response.text or "")[:500]}
 
     if response.status_code >= 400:
-        detail = payload.get("detail") if isinstance(payload, dict) else None
+        # FastAPI's own errors carry "detail"; the feature routes (Attack Surface,
+        # Hunt, Counterparty and others) answer {"error": ...} and sometimes a
+        # "message". Before v3.40.3 only "detail" was read, so every one of those
+        # reached the client as "request rejected".
+        detail = None
+        if isinstance(payload, dict):
+            detail = payload.get("detail") or payload.get("error") or payload.get("message")
+            if payload.get("message") and payload.get("error") and payload["message"] != detail:
+                detail = f"{detail} {payload['message']}"
+            if payload.get("needs_verification"):
+                detail = f"{detail} (needs_verification)"
         raise ToolFailure(f"HTTP {response.status_code}: {detail or 'request rejected'}")
     return payload
 
@@ -190,10 +200,13 @@ async def route_map(trace_text: str, origin_lat: float | None = None,
     })
 
 
-async def asm_discover(domain: str, engagement_reference: str) -> dict:
-    """Map the attack surface of one domain, in operator context."""
+async def asm_discover(domain: str, engagement_reference: str = "",
+                       operator_key: str = "", operator_code: str = "") -> dict:
+    """Map the attack surface of one domain, behind the web tab's ownership gate:
+    a domain verified in the Attack Surface tab, or the operator key and code."""
     return await _request("POST", "/api/asm/mcp/discover", json_body={
-        "domain": domain, "engagement_reference": engagement_reference})
+        "domain": domain, "engagement_reference": engagement_reference,
+        "operator_key": operator_key, "operator_code": operator_code})
 
 
 async def phishing_hunt(keyword: str, legit_domain: str = "") -> dict:
@@ -382,7 +395,7 @@ TOOLS: tuple[Tool, ...] = (
     ),
     Tool(
         name="asm_discover",
-        input_hint="a domain and an engagement reference",
+        input_hint="a domain such as example.com",
         method="POST",
         path="/api/asm/mcp/discover",
         handler=asm_discover,
@@ -390,12 +403,17 @@ TOOLS: tuple[Tool, ...] = (
             "Map the internet-facing attack surface of one domain: discovered "
             "subdomains and live hosts, open services, certificates, technology "
             "fingerprints, subdomain-takeover candidates and the apex mail "
-            "posture. Input is a domain and an engagement reference: the domain "
-            "such as example.com, and engagement_reference naming the approved "
-            "engagement for the assessment, which is required and recorded in "
-            "the audit log. This tool is operator context: it runs only when this "
-            "server was started with ASM_MCP_OPERATOR set, and it refuses "
-            "free-mail, shared-platform and public-suffix domains. Third-party "
+            "posture. Input is a domain such as example.com. It runs only when "
+            "this server was started with ASM_MCP_OPERATOR set, and only under "
+            "the same gate as the web Attack Surface tab: either the domain's "
+            "owner has verified it in that tab (DNS TXT record or role email) "
+            "and the verification is still live, or you pass operator_key and "
+            "operator_code (the current TOTP code) together with "
+            "engagement_reference naming the approved engagement, which is "
+            "recorded in the audit log. Anything else is refused with "
+            "needs_verification. It refuses free-mail, shared-platform and "
+            "public-suffix domains. The result is the web tab's own result for "
+            "the run. Third-party "
             "hosts a CNAME points at are recorded as references and never probed "
             "or port scanned. " + _CACHE["asm"]
         ),

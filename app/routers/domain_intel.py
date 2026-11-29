@@ -17,6 +17,7 @@ from slowapi import Limiter
 from app.config import DB_PATH, OPERATOR_CONTACT_UA
 from app.database import get_db
 from app.hudsonrock import client as hudsonrock
+from app.logic_versions import DOMAIN_INTEL_LOGIC_VERSION
 from app.utils import cache
 from app.utils.client_ip import get_client_ip, get_client_ip_key
 from app.utils.domain import normalize_domain, extract_tld
@@ -111,9 +112,30 @@ def _failed_components(rdap, whois_text, dns_data, ct, network) -> list:
     return failed
 
 
+def cache_key(domain: str) -> str:
+    """The row key: the logic version, then the domain (v3.40.3). A row written
+    by another version never matches, so an upgrade never serves old results."""
+    return f"v{DOMAIN_INTEL_LOGIC_VERSION}|{domain}"
+
+
+def sweep_cache() -> int:
+    """Delete rows past the TTL and rows of any other logic version. Run by the
+    15-minute sweep (app/sweep.py)."""
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        cur = conn.execute(
+            "DELETE FROM domain_intel_cache WHERE substr(domain, 1, ?) != ? "
+            "OR fetched_at <= datetime('now', ?)",
+            (len(cache_key("")), cache_key(""), f"-{float(CACHE_TTL_HOURS)} hours"))
+        conn.commit()
+        return cur.rowcount
+    finally:
+        conn.close()
+
+
 def get_cached(db: sqlite3.Connection, domain: str) -> dict | None:
     row = db.execute(
-        "SELECT * FROM domain_intel_cache WHERE domain = ?", (domain,)
+        "SELECT * FROM domain_intel_cache WHERE domain = ?", (cache_key(domain),)
     ).fetchone()
     if not row:
         return None
@@ -159,7 +181,7 @@ def store_cache(
         VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
         """,
         (
-            domain,
+            cache_key(domain),
             json.dumps(rdap) if rdap else None,
             whois_text,
             json.dumps(dns_data) if dns_data else None,
@@ -200,7 +222,7 @@ def update_cached(
             json.dumps(ct) if ct else None,
             json.dumps(network) if network else None,
             json.dumps(failures) if failures else None,
-            domain,
+            cache_key(domain),
         ),
     )
     db.commit()

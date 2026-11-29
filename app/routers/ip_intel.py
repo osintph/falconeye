@@ -15,6 +15,7 @@ from slowapi import Limiter
 from app.config import ABUSECH_AUTH_KEY, DB_PATH, GREYNOISE_API_KEY, OPERATOR_CONTACT_UA
 from app.database import get_db
 from app.ip_sources import reputation, asn_intel
+from app.logic_versions import IP_INTEL_LOGIC_VERSION
 from app.utils import abusech, cache
 from app.utils.client_ip import get_client_ip_key
 from app.utils.logsafe import tag
@@ -57,12 +58,33 @@ _init_cache()
 CACHE_TABLE = "ip_intel_cache"
 
 
+def cache_key(ip: str) -> str:
+    """The row key: the logic version, then the address (v3.40.3). A row written
+    by another version never matches, so an upgrade never serves old results."""
+    return f"v{IP_INTEL_LOGIC_VERSION}|{ip}"
+
+
 def get_cached(db: sqlite3.Connection, ip: str) -> dict | None:
-    return cache.get(CACHE_TABLE, ip, CACHE_TTL_HOURS, key_col="ip", conn=db)
+    return cache.get(CACHE_TABLE, cache_key(ip), CACHE_TTL_HOURS, key_col="ip", conn=db)
 
 
 def store_cache(db: sqlite3.Connection, ip: str, response: dict) -> None:
-    cache.set(CACHE_TABLE, ip, response, key_col="ip", conn=db)
+    cache.set(CACHE_TABLE, cache_key(ip), response, key_col="ip", conn=db)
+
+
+def sweep_cache() -> int:
+    """Delete rows past the TTL and rows of any other logic version. Run by the
+    15-minute sweep (app/sweep.py)."""
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        cur = conn.execute(
+            f"DELETE FROM {CACHE_TABLE} WHERE substr(ip, 1, ?) != ? "
+            "OR fetched_at <= datetime('now', ?)",
+            (len(cache_key("")), cache_key(""), f"-{float(CACHE_TTL_HOURS)} hours"))
+        conn.commit()
+        return cur.rowcount
+    finally:
+        conn.close()
 
 
 # ---- Which parts of one lookup can fail, for the negative cache ----
@@ -176,7 +198,7 @@ async def _retry_failed(db: sqlite3.Connection, ip: str, cached: dict,
         cached[cache.FAILURES_KEY] = kept
     cache.note_failures(cached, [n for n in still if n not in kept])
 
-    cache.update_blob(CACHE_TABLE, ip, cached, key_col="ip", conn=db)
+    cache.update_blob(CACHE_TABLE, cache_key(ip), cached, key_col="ip", conn=db)
     cache.take_failures(cached)
     cached["cache_hit"] = True
     return cached

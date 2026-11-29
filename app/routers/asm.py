@@ -374,39 +374,102 @@ async def operator_lock(request: Request, response: Response):
 class McpDiscoverReq(BaseModel):
     domain: str
     engagement_reference: str = ""
+    operator_key: str = ""
+    operator_code: str = ""
 
 
 @router.post("/mcp/discover")
 async def mcp_discover(request: Request, payload: McpDiscoverReq):
-    """Operator-context discovery for the local stdio MCP server.
+    """Discovery for the local stdio MCP server, behind the web tab's own gate.
 
-    Active only when ASM_MCP_OPERATOR is set in the process environment, which is
-    only ever the MCP server's own environment, never the public web app's. So
-    this returns 404 on the public instance, and a browser cannot reach it even by
-    forging the call. It runs synchronously (the agent waits for one result) and,
-    unlike the UI operator path, does not override the block list: a blocked
-    domain is refused here because there is no interactive retype confirmation.
+    The route exists only when ASM_MCP_OPERATOR is set in the process environment,
+    which is only ever the MCP server's own environment, never the public web
+    app's, so it returns 404 on the public instance. That switch turns the route
+    on; it does not authorize anything (v3.40.3). A run is allowed exactly when the
+    web tab would allow it:
+
+      ownership   a live grant for this domain, issued when its owner verified it
+                  in the Attack Surface tab (DNS TXT or role email), re-checked
+                  before the run as the web scan re-checks it.
+      operator    operator_key and operator_code, verified by the same code as the
+                  web unlock (key hash plus current TOTP code, the source
+                  allowlist, the failure lockout, the audit row and the notice
+                  email), with an engagement reference.
+
+    Anything else is refused with needs_verification, so MCP is never a way around
+    verification. A blocked domain is refused on both paths, because there is no
+    interactive retype confirmation here.
+
+    The run goes through the same job runner as the web tab (it waits for a global
+    slot) and the response is the web tab's own result view, serve.payload_response,
+    read from the one-time result cache the pipeline writes. Before v3.40.3 this
+    route read the durable host and findings tables, which nothing has written to
+    since v3.38.0, so it always returned no hosts and no findings.
     """
     if not config.ASM_MCP_OPERATOR:
         return JSONResponse({"error": "Not found."}, status_code=404)
     domain = _norm(payload.domain)
     if not domain:
         return JSONResponse({"error": "Enter a valid domain."}, status_code=400)
-    engagement = (payload.engagement_reference or "").strip()
-    if not engagement:
-        return JSONResponse({"error": "engagement_reference is required."}, status_code=400)
     if blocklist.is_blocked(domain):
         return JSONResponse(_BLOCK_BODY, status_code=200)
-    store.upsert_domain(domain, "operator", source="mcp", operator=1, engagement=engagement)
-    store.record_operator_audit("mcp_scan", "mcp", engagement, domain)
+
+    ip = _ip(request)
+    engagement = (payload.engagement_reference or "").strip()
+
+    if payload.operator_key or payload.operator_code:
+        # The web unlock's checks, in the web unlock's order.
+        if not operator.configured() or not operator.cidr_ok(ip):
+            return JSONResponse({"error": "Operator mode is not available to this caller."},
+                                status_code=403)
+        wait = operator.lockout_remaining(ip)
+        if wait > 0:
+            return JSONResponse({"error": "Too many attempts.", "retry_after": wait}, status_code=429)
+        if not operator.verify_credentials(payload.operator_key, payload.operator_code):
+            operator.record_fail(ip)
+            store.record_operator_audit("unlock_fail", _ip_hash(ip))
+            await mailer.send_operator_notice(
+                "FalconEye: failed operator unlock",
+                f"A failed operator unlock attempt was made over MCP. Client hash {_ip_hash(ip)}.")
+            return JSONResponse({"error": "Unlock failed."}, status_code=401)
+        operator.clear_fail(ip)
+        if not engagement:
+            return JSONResponse({"error": "An engagement reference is required for an operator scan."},
+                                status_code=400)
+        if not _rl_ok("scan_op", ip, config.ASM_OPERATOR_SCAN_PER_DAY, _DAY):
+            return JSONResponse({"error": "Operator daily scan limit reached."}, status_code=429)
+        store.record_operator_audit("mcp_scan", _ip_hash(ip), engagement, domain)
+        await mailer.send_operator_notice(
+            "FalconEye: operator scan over MCP",
+            f"An operator scan was started over MCP. Client hash {_ip_hash(ip)}.")
+        store.upsert_domain(domain, "operator", source="mcp", operator=1, engagement=engagement)
+        op, grant_id = 1, ""
+    else:
+        grant = store.active_grant_for_domain(domain)
+        if not grant:
+            return JSONResponse({
+                "error": "Ownership of this domain is not verified.", "needs_verification": True,
+                "message": "Verify the domain in the Attack Surface tab (DNS TXT record or role "
+                           "email), or pass operator_key and operator_code for an operator scan."},
+                status_code=403)
+        if not await verify.recheck_grant(grant):
+            return JSONResponse({"error": "Ownership could not be re-confirmed. The DNS verification "
+                                          "record is no longer present."}, status_code=403)
+        if not _rl_ok("scan_user", ip, config.ASM_SCAN_PER_DAY, _DAY):
+            return JSONResponse({"error": "Daily scan limit reached. Try again later."}, status_code=429)
+        op, grant_id, engagement = 0, grant["grant_id"], ""
+
+    if not jobs.can_accept():
+        return JSONResponse({"error": "The scanner is at capacity. Try again in a few minutes."},
+                            status_code=503)
     scan_id = secrets.token_urlsafe(18)
-    store.create_scan(scan_id, domain, "on_demand", operator=1, engagement=engagement, state="queued")
-    await jobs.run_scan(scan_id)
-    scan = store.get_scan(scan_id)
-    # The finished row holds only the HMAC of the domain (v3.39.0); the caller
-    # gave the domain, so the response names it.
-    scan = dict(scan or {}, domain=domain)
-    return report.api_payload(scan, store.get_hosts(scan_id), store.get_findings(scan_id))
+    store.create_scan(scan_id, domain, "on_demand", operator=op, engagement=engagement,
+                      grant_id=grant_id, state="queued")
+    # The web tab's runner, awaited instead of scheduled: same slot claim, same
+    # timeout, same failure marking.
+    await jobs._runner(scan_id)
+    scan = store.get_scan(scan_id) or {"state": "error", "error": "scan row missing"}
+    return serve.payload_response(scan, scan_id)
 
 
 # -------------------------------------------------------------- HTML pages ----
