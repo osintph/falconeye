@@ -167,6 +167,9 @@ fi
 ln -sf /etc/nginx/sites-available/falconeye /etc/nginx/sites-enabled/falconeye
 rm -f /etc/nginx/sites-enabled/default
 nginx -t && systemctl reload nginx
+# v3.40.2: the Cloudflare range refresh (timer plus one run now), after the vhost
+# and certificate exist so its "nginx -t" tests the whole configuration.
+fe_install_cf_ips
 
 fe_step "10/10 Checks"
 VERSION_NOW="$(fe_source_version)"

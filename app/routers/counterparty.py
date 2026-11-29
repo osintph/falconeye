@@ -63,6 +63,25 @@ def consumer_response(domain: str, provider: str) -> dict:
     }
 
 
+def cache_key(domain: str) -> str:
+    """The keyed HMAC of the domain, with the logic version inside it (v3.40.2)."""
+    from app.counterparty import COUNTERPARTY_LOGIC_VERSION
+    return fehash.hmac_value(f"v{COUNTERPARTY_LOGIC_VERSION}|{domain}")
+
+
+def sweep_expired() -> int:
+    """Delete cached results older than COUNTERPARTY_CACHE_HOURS (the 15-minute sweep)."""
+    import sqlite3
+    conn = sqlite3.connect(cache.DB_PATH)
+    try:
+        cur = conn.execute(f"DELETE FROM {_CACHE_TABLE} WHERE fetched_at <= datetime('now', ?)",
+                           (f"-{config.COUNTERPARTY_CACHE_HOURS} hours",))
+        conn.commit()
+        return cur.rowcount
+    finally:
+        conn.close()
+
+
 async def run(raw_input: str, ip: str, refresh: bool = False) -> tuple[int, dict]:
     """The whole request path, shared by the route and the MCP route."""
     parsed = inputs.parse_input(raw_input)
@@ -72,7 +91,7 @@ async def run(raw_input: str, ip: str, refresh: bool = False) -> tuple[int, dict
     if parsed.get("consumer"):
         return 200, consumer_response(domain, parsed["provider"])
 
-    key = fehash.hmac_value(domain)
+    key = cache_key(domain)
     if not refresh:
         hit = cache.get(_CACHE_TABLE, key, config.COUNTERPARTY_CACHE_HOURS, key_col="domain_hash")
         if hit:

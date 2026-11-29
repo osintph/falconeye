@@ -80,7 +80,7 @@
     "license": "https://www.gnu.org/licenses/agpl-3.0.html",
     "author": { "@type": "Organization", "name": "{{OPERATOR_NAME}}", "url": "{{OPERATOR_URL}}" },
     "publisher": { "@type": "Organization", "name": "{{OPERATOR_NAME}}", "url": "{{OPERATOR_URL}}" },
-    "softwareVersion": "3.40.1",
+    "softwareVersion": "3.40.2",
     "featureList": [
       "Counterparty Check, is the organisation behind an email domain consistent with what it claims: registration, archive history, mail, website, identity strings and identity collisions, with a deterministic verdict",
       "Case File, pin results from every tab with SHA-256 hashes, RFC 3161 time-stamps, a pivot graph, and .fecase export verifiable offline with openssl",
@@ -156,7 +156,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
   <!-- topojson-client vendored locally (self-hosted, no CDN) for the Ransomware Watch world map -->
   <script src="/static/lib/topojson-client.min.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=3.40.1" />
+  <link rel="stylesheet" href="/static/style.css?v=3.40.2" />
 </head>
 <body class="bg-gray-950 text-gray-100 min-h-screen font-mono flex flex-col">
 
@@ -991,6 +991,7 @@
           <p><strong class="text-gray-200">ESTABLISHED</strong>: registered at least 3 years and archived for at least 2. <strong class="text-gray-200">CONSISTENT</strong>: no warning sign. <strong class="text-gray-200">NEW</strong>: registered under 90 days ago. <strong class="text-gray-200">NEW, NO PRESENCE</strong>: under 180 days old with no live site and no archive captures. <strong class="text-gray-200">RE-REGISTERED</strong>: registered again more than 30 days after the name was first archived (the verdict says whether only parking pages or a different site were there before, and how long ago the current registration started), or the archived site's title changed completely across a gap of 12 months or more. Parking and for-sale pages are never compared. <strong class="text-gray-200">IDENTITY CONFLICT</strong>: another domain publishes at least 2 of the same legal name, phone number, street address or licence number. <strong class="text-gray-200">INCONCLUSIVE</strong>: RDAP or DNS did not answer, or fewer than 3 of the 4 signal groups did.</p>
           <p>A legal name comes only from the site's schema.org data, or from a copyright line that matches the domain's name or the site's contact page. Credit lines ("Powered by", "Theme by", "Designed by") and theme or builder vendors such as Qode Interactive or WordPress are never taken as the organisation's name.</p>
           <p>Licence numbers are shown as the site publishes them. FalconEye does not check them with PCAB, SEC or DTI: none of those registries offers a documented public lookup that this release could use.</p>
+          <p>If an archived snapshot cannot be fetched, the Archive card says which one, it counts as a source that did not answer ("5 of 6 sources responded (archive snapshot failed)"), and the title comparison is marked "not run" instead of "no evidence". If the snapshot that would show what was there before a re-registration fails, the verdict says so rather than guessing.</p>
           <p>A "Refresh" on any card runs the whole check again and counts against the daily limit.</p>
         </div>
       </details>
@@ -1759,7 +1760,7 @@
               <li><strong>Uploaded files (Email Header and QR Analyzer tabs).</strong> Email .eml / .msg files and QR images are parsed or decoded on the server and not kept. A .msg file, and any upload over 1 MB, passes through a temporary file that is deleted as soon as it has been parsed. The file content is never logged. Image Search uploads are different: see the Image Search row in the table below.</li>
               <li><strong>Source IP address.</strong> Stored for rate limiting by the LLM tabs, URL Expander, QR Analyzer, Username, Breach Check, Report Abuse, the Deep kit report, Route Map, Ransomware Watch searches, Attack Surface, Phishing Hunt, Counterparty Check, and Case File time-stamps and summaries. Other per-minute limits are counted in memory only. The IP is read from Cloudflare's <code class="text-amber-300">CF-Connecting-IP</code> header and stored in our SQLite database with a timestamp. Rows older than 48 hours (30 days for Attack Surface and Phishing Hunt) are deleted the next time that feature records a call.</li>
               <li><strong>Counterparty Check.</strong> Only the domain is ever used. If you paste an email address, the part before the @ is dropped in your browser before the request is sent, and again by the server before anything else happens, so it is never logged, cached or sent to any third party. The result is cached for 24 hours under a keyed HMAC-SHA256 of the domain. A personal mailbox provider (gmail.com and the like) is answered with no lookup and nothing is stored.</li>
-              <li><strong>Case File.</strong> Cases, pins, notes, graphs and reports live only in your browser (IndexedDB) and in the files you export. The server stores no part of a case. When you ask for a time-stamp, the server receives only the case manifest's SHA-256 and forwards only that to the time-stamp authority; nothing is kept. When you ask for a summary (only where the operator has switched it on), the pin contents are sent once to Anthropic and are not stored or logged.</li>
+              <li><strong>Case File.</strong> Cases, pins, notes, graphs and reports live only in your browser (IndexedDB) and in the files you export. The server stores no part of a case. When you ask for a time-stamp, the server receives only the case manifest's SHA-256 and forwards only that to the time-stamp authority; nothing is kept. When you import a case that carries a time-stamp token, the token and the manifest's SHA-256 are sent to the server to be checked and nothing is kept (20 checks per minute per IP, counted in memory only). When you ask for a summary (only where the operator has switched it on), the pin contents are sent once to Anthropic and are not stored or logged.</li>
               <li><strong>Abuse-report send audit (operator sends only).</strong> The Report Abuse cards compose a report you can copy and send from your own email. If the FalconEye operator sends one via Mailgun, an append-only audit row records the timestamp, source IP, recipient abuse-desk address, the reported target and category, the subject line, and the Mailgun message ID, never the report body or evidence.</li>
               <li><strong>nginx access logs.</strong> Standard web server logs: timestamp, source IP, requested URL, response status, user agent. The requested URL contains the value you looked up for tabs that put it in the address (IP Reputation, Domain Intelligence, Crypto, Company, hash lookups). Used for security monitoring and capacity planning. Rotated daily and kept for 14 days. The application server writes its own access log with the same request lines; it is also rotated daily and kept for 14 days.</li>
             </ul>
@@ -1785,7 +1786,7 @@
               <li>Stores the assembled result in a local cache for a fixed time that depends on the tab: 24 hours for Email Header, Dork Generator, Script Decoder, Image Search and Counterparty Check; 6 hours for IP Reputation, Domain Intelligence, Telegram and Company; 30 days for Route Map router hostnames; shorter for news and the threat pulse</li>
               <li>Returns the result to your browser</li>
             </ol>
-            <p class="mt-2">Email Header, Dork Generator, Script Decoder and Breach Check email lookups are cached under a SHA-256 hash of the input, and Counterparty Check under a keyed HMAC-SHA256 of the domain. The other caches are keyed by the input itself (the IP, domain, handle or keyword). An expired result is no longer served, but it stays in the database until the same lookup overwrites it. The Company tab also saves each dossier it builds to disk, with the domain and the time (nothing about you or your IP address), and deletes it after {{PROSPECT_RETENTION_DAYS}} days; the check runs every 15 minutes.</p>
+            <p class="mt-2">Email Header, Dork Generator, Script Decoder and Breach Check email lookups are cached under a SHA-256 hash of the input, and Counterparty Check under a keyed HMAC-SHA256 of the domain. The other caches are keyed by the input itself (the IP, domain, handle or keyword). An expired result is no longer served, but it stays in the database until the same lookup overwrites it, except Counterparty Check results, which the 15-minute sweep deletes once they are past 24 hours. The Company tab also saves each dossier it builds to disk, with the domain and the time (nothing about you or your IP address), and deletes it after {{PROSPECT_RETENTION_DAYS}} days; the check runs every 15 minutes.</p>
             <p class="mt-2">For uploaded files specifically: the parsed text proceeds through the normal cache pipeline above.</p>
             <p class="mt-2"><strong class="text-gray-200">Attack Surface and Phishing Hunt are one-time assessments.</strong> When you run an Attack Surface scan (on a domain you verified) or a Phishing Hunt (on a brand keyword, which needs no verification), the results are shown once and offered as a PDF, then deleted from the server when the PDF download completes, or otherwise by the sweep that runs every 15 minutes once the result is an hour old (at most about 75 minutes after the run). FalconEye keeps no scan or hunt results, no result history and no "my domains" view. What it keeps of each run is a run record (time, mode, counts) and an audit row (counts and, for an Attack Surface operator scan, the engagement reference). In both, the domain, or the Hunt keyword and any legitimate domain you gave, is stored only as HMAC-SHA256 under a secret key held on the server once the run has finished: not in plain text, and not as a plain hash that a guessed keyword could be checked against. The Hunt also keeps its certificate-transparency lookup for the keyword and its RDAP and legitimate-site lookups for the domains, in plain text. For Attack Surface, the access grant lasts up to 30 days or until you revoke it. Revoking deletes every record FalconEye holds for the domain, immediately: the grants, the domain and verification records (including the notification address you gave), the run records and audit rows, any result not yet downloaded and the per-domain rate-limit counters. Without a revoke, the domain and verification records and the run records are kept. Monitoring has been removed from the public product.</p>
           </section>
@@ -2084,8 +2085,8 @@
 
   <script src="/static/lib/jspdf.umd.min.js"></script>
   <script src="/static/lib/jszip.min.js"></script>
-  <script src="/static/app.js?v=3.40.1"></script>
-  <script src="/static/casefile.js?v=3.40.1"></script>
-  <script src="/static/counterparty.js?v=3.40.1"></script>
+  <script src="/static/app.js?v=3.40.2"></script>
+  <script src="/static/casefile.js?v=3.40.2"></script>
+  <script src="/static/counterparty.js?v=3.40.2"></script>
 </body>
 </html>

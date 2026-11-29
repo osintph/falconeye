@@ -50,8 +50,11 @@ local part never reaches a log line, the cache or any upstream. A consumer mailb
 provider (gmail.com and the like) returns `CONSUMER MAILBOX` with no lookup. It
 returns the same JSON as the tab: the deterministic verdict (ESTABLISHED,
 CONSISTENT, NEW, NEW, NO PRESENCE, RE-REGISTERED, IDENTITY CONFLICT, INCONCLUSIVE),
-each verdict sentence with the card it comes from, "N of M sources responded", and
-the evidence for every card. A fresh check counts against `COUNTERPARTY_PER_DAY`
+each verdict sentence with the card it comes from, "N of M sources responded"
+(since v3.40.2 the Wayback snapshot fetches count as a source of their own, with a
+`failed_note` naming any snapshot that failed, and the title test reports
+`"evidence": "not_run"` when a failed fetch kept it from running), and the
+evidence for every card. A fresh check counts against `COUNTERPARTY_PER_DAY`
 (in-process calls share the "unknown" client bucket, as for every tool); a cached
 result does not. It checks organisations, never people. Case File is not exposed
 over MCP in this release.

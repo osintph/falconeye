@@ -148,7 +148,7 @@ cd /opt/falconeye/app_src && /opt/falconeye/venv/bin/python -c "import app.main"
 Clean output and exit 0 means every native dependency resolved. An `ImportError`
 naming a shared library means a missing apt package, not a missing Python one.
 
-## Install, step by step (`scripts/provision.sh`, v3.40.1)
+## Install, step by step (`scripts/provision.sh`, v3.40.1, updated v3.40.2)
 
 One command on a clean Ubuntu 24.04, as root. The only thing left afterwards is
 filling in the secrets in `/opt/falconeye/.env`.
@@ -200,7 +200,10 @@ from `scripts/lib/common.sh`. Doing it by hand means doing exactly these.
    `/etc/ssl/falconeye` only when no certificate is there; the vhost is copied
    only when `/etc/nginx/sites-available/falconeye` does not exist; then
    `nginx -t` and a reload. `conf.d/goaccess-logformat.conf` is not installed:
-   it is for operator log tooling behind Cloudflare.
+   it is for operator log tooling behind Cloudflare. Then `fe_install_cf_ips`
+   (v3.40.2) installs `falconeye-cf-ips.service` and `.timer` and runs the
+   refresh once, after the vhost and certificate exist so its `nginx -t` covers
+   the whole configuration (see "Cloudflare ranges: one list, refreshed daily").
 10. **Checks.** `fe_health_check` (`/health` reports the checked-out version),
     `fe_check_page_version` (the page carries it in every asset query string),
     `fe_check_contact_form`, `fe_check_case_file` (both venvs can build and
@@ -212,7 +215,7 @@ from `scripts/lib/common.sh`. Doing it by hand means doing exactly these.
 variable other than the two keys, never replaces the vhost or a certificate, and
 copies the unit, the timers and the snippets only when they changed.
 
-### What the live server relies on, and who installs it (v3.40.1 audit)
+### What the live server relies on, and who installs it (v3.40.1 audit, updated v3.40.2)
 
 | Item | Needed by | `provision.sh` installs it | Fixed in v3.40.1 |
 |---|---|---|---|
@@ -235,7 +238,8 @@ copies the unit, the timers and the snippets only when they changed.
 | `falconeye-asm-monitor` timer | ASM monitoring (off by default) | yes, only when enabled | no |
 | `ransomware-collect` service and timer | Ransomware Watch data | yes | yes (was installed by hand) |
 | journald retention drop-in, logrotate file | log retention | yes | no (already) |
-| nginx snippets: Cloudflare origin allow list, security headers | the vhost | yes | no (already) |
+| nginx snippets: Cloudflare origin allow list, security headers | the vhost | yes; since v3.40.2 the allow list is rendered by the Cloudflare range refresh once it has run | no (already) |
+| `falconeye-cf-ips` service and timer, `data/cloudflare-ips.txt` | the Cloudflare ranges nginx and the app trust | yes, and run once | **v3.40.2** (replaces the hand-installed `refresh-cf-cidr` cron) |
 | nginx vhost | the site | yes, only when absent | no |
 | TLS certificate in `/etc/ssl/falconeye` | nginx | a placeholder, only when absent | yes (nginx could not start without one) |
 | Vendored static libraries (jsPDF, topojson-client, JSZip) | the frontend | yes (in the checkout) | no |
@@ -244,7 +248,8 @@ copies the unit, the timers and the snippets only when they changed.
 | `.env` | every unit | yes, from `.env.example` when absent | yes (the service could not start without one) |
 | Every `.env.example` variable | the app | listed by `fe_report_missing_env`; defaults in `app/config.py` | yes (report) |
 | `conf.d/goaccess-logformat.conf`, the `goaccess_cf` access_log token in the live vhost | operator log tooling | **no, deliberately** | operator-only, stays out of the repo |
-| `/opt/falconeye/ops` (daily report, firewall refresh), goaccess, its cron jobs, `/usr/local/bin/refresh-cf-cidr.sh` | operator tooling | **no, deliberately** | operator-only; `refresh-cf-cidr.sh` writes `/etc/nginx/cloudflare-cidrs.conf`, which no FalconEye nginx file includes |
+| `/opt/falconeye/ops` (daily report, firewall refresh), goaccess, its cron jobs | operator tooling | **no, deliberately** | operator-only |
+| `/etc/cron.d/refresh-cf-cidr`, `/usr/local/bin/refresh-cf-cidr.sh`, `/etc/nginx/cloudflare-cidrs.conf` | nothing: it wrote `set_real_ip_from` lines no nginx file included | no | **v3.40.2**: retired by `fe_install_cf_ips` (moved into `/opt/falconeye/backups/retired-cf-cidr-<time>/`, not deleted) when nothing in nginx includes its output |
 | The `falconeye` system user on the live box | nothing: every unit runs as `ubuntu` | no | left alone, unused |
 | Host security agents, SSH and firewall configuration | the host | **no, deliberately** | outside FalconEye |
 
@@ -312,6 +317,16 @@ Author on the Mac (`/Users/sigmund/code/falconeye`); the VPS checkout is a mirro
    `falconeye.service` and the banner `echo` in `scripts/provision.sh` used to
    carry a version and sat at v3.5.0 for 23 releases; both are version-less now,
    so neither is a bump location.
+
+   **Counterparty logic version (v3.40.2).** If the release changes anything
+   that can alter what a Counterparty Check returns (anything under
+   `app/counterparty/`, or Hunt's `detect_parked`), bump
+   `COUNTERPARTY_LOGIC_VERSION` in `app/counterparty/__init__.py` and run
+   `python -m tests.counterparty.test_logic_version --refresh`. The number is part
+   of the cache key, so results from the old logic are never served after the
+   upgrade and no flush or release action is needed; the sweep deletes the old
+   rows after `COUNTERPARTY_CACHE_HOURS`. `tests/counterparty/test_logic_version.py`
+   fails when the files change and the number does not.
 
    From v3.38.28 the three `index.html` spots are also checked on the box:
    `upgrade.sh` and `provision.sh` fetch the served page after the health check
@@ -640,6 +655,47 @@ stranger's server. That test needs the `nginx` and `openssl` binaries and skips
 without them, so it does not run on the Mac. Run it on the VPS before a release
 that touches nginx.
 
+### Cloudflare ranges: one list, refreshed daily (v3.40.2)
+
+nginx's origin allow list and the application's trusted-proxy check use one list.
+
+| What | Where |
+|---|---|
+| The refresh | `scripts/refresh_cloudflare_ips.py`, run as root by `falconeye-cf-ips.timer` daily at 04:20 UTC (randomized up to 30 minutes) and once by `provision.sh` and `upgrade.sh` |
+| Source | `https://api.cloudflare.com/client/v4/ips` (public, no key; the same ranges as `https://www.cloudflare.com/ips-v4/` and `/ips-v6/`) |
+| The list the app trusts | `/opt/falconeye/data/cloudflare-ips.txt` (next to the database), read by `app/utils/cloudflare_ips.py`, re-checked at most once a minute |
+| The nginx snippet | `/etc/nginx/snippets/cloudflare-origin-allow.conf`, rendered from the same list |
+| Seed | `CLOUDFLARE_IPV4` and `CLOUDFLARE_IPV6` in `app/utils/cloudflare_ips.py`; the shipped snippet is rendered from them |
+
+Safe failure: a download that fails, is not a successful API answer, holds a
+malformed, private or overly broad (wider than /8 or /12) range, lacks a family, or
+has fewer than 75% as many ranges as the last good list is rejected. The last good
+list stays, the run logs `download rejected (...): kept the last good list` and
+exits 2, so `systemctl --failed` shows it. When the snippet changes, the old one
+is backed up, the new one written, and `nginx -t` run; on failure the old snippet is
+restored and the run exits 3. nginx is reloaded only after a passing test. The
+refresh never touches ufw, SSH or Cloudflare settings, and nginx has no
+`set_real_ip_from`: the application decides which peer may set
+`CF-Connecting-IP`.
+
+```bash
+systemctl list-timers falconeye-cf-ips.timer
+sudo journalctl -u falconeye-cf-ips.service -n 20
+head -3 /opt/falconeye/data/cloudflare-ips.txt
+```
+
+Once the list exists, `upgrade.sh` no longer copies the shipped snippet over the
+rendered one, because that would roll back a Cloudflare change. Not behind
+Cloudflare and keeping your own ranges in the snippet? Set
+`CLOUDFLARE_IPS_REFRESH=false` in `.env`: the timer is disabled and an existing
+snippet is left alone.
+
+Before v3.40.2 the production box had a hand-installed cron
+(`/etc/cron.d/refresh-cf-cidr`) writing `set_real_ip_from` lines to
+`/etc/nginx/cloudflare-cidrs.conf`, a file no nginx configuration included.
+`fe_install_cf_ips` retires it into the backup directory when nothing includes
+that file.
+
 ### Upgrading an install whose nginx files were hand-edited
 
 The v3.32.1 vhost did not deploy from a clean clone, so anyone who hit the
@@ -849,7 +905,9 @@ and not the others is worse than fixing none.
 edge ranges and denies everything else. On a deployment that is not behind
 Cloudflare this denies every request, because no client ever matches. Either
 delete the `include` line, or replace the snippet's contents with the CIDRs of
-whatever actually fronts the origin.
+whatever actually fronts the origin and set `CLOUDFLARE_IPS_REFRESH=false` in
+`.env`, or the daily Cloudflare range refresh (v3.40.2) renders Cloudflare's
+ranges over yours.
 
 **2. TLS.** `ssl_certificate` points at `/etc/ssl/falconeye/origin.crt`, a
 Cloudflare Origin CA certificate. It is only trusted by Cloudflare, so a browser
@@ -1553,9 +1611,24 @@ sudo sqlite3 /opt/falconeye/data/falconeye.db "SELECT name, next_slot, blocked_u
 ### State
 
 Tables in the existing database (no new file, so the backup list is unchanged):
-`counterparty_cache` (results, keyed by HMAC-SHA256 of the domain under
-`FE_HASH_KEY`, 24 hours), `counterparty_rate_limit` (client IP, pruned after 48
-hours) and `host_gate`. No email local part is ever stored.
+`counterparty_cache` (results, keyed by HMAC-SHA256 under `FE_HASH_KEY` of the
+logic version and the domain, 24 hours; since v3.40.2 the 15-minute sweep deletes
+rows past `COUNTERPARTY_CACHE_HOURS`), `counterparty_rate_limit` (client IP, pruned
+after 48 hours) and `host_gate`. No email local part is ever stored.
+
+After an upgrade that changes the verdict logic nothing needs flushing: the
+release bumps `COUNTERPARTY_LOGIC_VERSION`, which is part of the key (see
+"Standard release sequence"). v3.40.1 predates this and was flushed by hand once.
+
+RIPEstat (v3.40.2): requests carry `sourceapp=falconeye` and a data call is
+retried once after 1.5 s on a timeout, connection error, 429 or 5xx. RIPEstat's
+documented limits are 8 concurrent requests per IP and registration above 1000
+requests a day; to see how often it is retried or fails:
+
+```bash
+sudo journalctl -u falconeye --since "1 day ago" | grep -c "RIPEstat .* retrying once"
+sudo journalctl -u falconeye --since "1 day ago" | grep "RIPEstat .* failed twice"
+```
 
 ## Case File (v3.40.0)
 
@@ -1745,6 +1818,7 @@ makes the unit fail (`systemctl status falconeye-sweep`):
 | redacted_runs | nothing; replaces a plain domain or keyword left by a run that died with its HMAC | same TTL |
 | dossiers | Company dossiers (row and JSON file), and orphan JSON files, older than the retention | `PROSPECT_RETENTION_DAYS` (30) |
 | image_temp | Image Search temp files older than their 15-minute lifetime | fixed |
+| counterparty_cache (v3.40.2) | Counterparty Check results older than the cache lifetime, including rows from an older logic version | `COUNTERPARTY_CACHE_HOURS` (24) |
 
 The service also cleans `image_temp` at startup (each gunicorn worker on import),
 so a restart no longer orphans a file whose cleanup task it killed.
@@ -1778,6 +1852,18 @@ mode 0600), because dossier files are not in the backup set. Then it:
 It prints one line per step with the row counts. A second run changes nothing.
 
 ## Appendix: what upgrade.sh does
+
+**Before upgrading from 3.39.0 or 3.40.0 as root from an account that does not
+own `/opt/falconeye/app_src`** (logged in as root, or `sudo` from another admin
+account), run this once. Those versions' upgrade script does the checkout before
+handing over to the new one, and git refuses a checkout it does not own:
+
+```bash
+sudo git config --global --add safe.directory /opt/falconeye/app_src
+```
+
+`sudo` from the owning account (`ubuntu` by default) needs nothing, and from
+3.40.1 on the scripts handle it themselves.
 
 `scripts/upgrade.sh` is this sequence, executed the same way every time. It is
 here because an operator sometimes has to do one of these steps by hand (a
@@ -1830,7 +1916,11 @@ file changed and the copy to `/etc/systemd/system` was skipped.
    to `/etc/logrotate.d/falconeye`, and `deploy/journald/falconeye-retention.conf`
    to `/etc/systemd/journald.conf.d/` (restart `systemd-journald` only if it
    changed). Generate `FE_HASH_KEY` into `.env` before any release action that
-   needs it, and only then start the sweep timer.
+   needs it, and only then start the sweep timer. Since v3.40.2, after the nginx
+   snippets: `deploy/falconeye-cf-ips.service` and `.timer` the same way, retire
+   the old `refresh-cf-cidr` cron if present, `systemctl enable --now
+   falconeye-cf-ips.timer`, and run `systemctl start falconeye-cf-ips.service`
+   once (a failure is a warning: the last good list stays).
 7. **Restart** if any `.py` changed: `sudo systemctl restart falconeye`
    (passwordless sudo). Static-only needs no restart.
 8. **Verify:**
@@ -1850,6 +1940,8 @@ file changed and the copy to `/etc/systemd/system` was skipped.
     - v3.40.1: the `.env.example` variables this `.env` does not set are listed
       (`fe_report_missing_env`, names only, nothing written), and
       `systemctl is-active ransomware-collect.timer` → `active`.
+    - v3.40.2: `systemctl is-active falconeye-cf-ips.timer` → `active`, and
+      `grep -vc '^#' /opt/falconeye/data/cloudflare-ips.txt` → the range count.
     - Public edge: `curl -s https://falconeye.osintph.info/ | grep 'app.js?v='`.
     - New self-creating tables landed:
       `sudo sqlite3 /opt/falconeye/data/falconeye.db "SELECT name FROM sqlite_master WHERE name LIKE '<prefix>_%';"`.

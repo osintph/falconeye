@@ -135,7 +135,8 @@ function cpRender(el, d) {
   }
   const c = d.cards || {};
   const color = CP_VERDICT_COLOR[d.verdict] || 'gray';
-  const failed = (d.sources || []).filter(s => !s.ok).map(s => s.label);
+  const failed = (d.sources || []).filter(s => !s.ok && s.key !== 'wayback_snapshots').map(s => s.label);
+  const snapFail = (d.sources || []).some(s => !s.ok && s.key === 'wayback_snapshots');
   const checked = d.checked_at ? feBothTimes(d.checked_at) : '';
   el.appendChild(feEl('div', { id: 'cp-card-verdict', class: 'bg-gray-900 border-l-4 border-' + color + '-500 rounded p-4' },
     feEl('div', { class: 'flex items-center justify-between gap-3 flex-wrap' },
@@ -144,7 +145,7 @@ function cpRender(el, d) {
     feEl('div', { class: 'mt-3 text-sm text-gray-300 space-y-1' },
       (d.sentences || []).map(s => feEl('p', null, s.text + ' ', s.card ? feOn(feEl('button', { type: 'button', class: 'verdict-link text-gray-400 hover:text-amber-400 underline underline-offset-2' }, '[' + cpCardTitle(s.card) + ']'), 'click', () => cpScrollTo(s.card)) : null))),
     feEl('div', { class: 'mt-3 flex flex-wrap gap-2 text-xs' },
-      feEl('span', { class: 'px-1.5 py-0.5 rounded bg-gray-800 border border-gray-700 text-gray-400' }, d.responded + ' of ' + d.queried + ' sources responded'),
+      feEl('span', { class: 'px-1.5 py-0.5 rounded bg-gray-800 border border-gray-700 text-gray-400' }, d.responded + ' of ' + d.queried + ' sources responded' + (snapFail ? ' (archive snapshot failed)' : '')),
       failed.length ? feEl('span', { class: 'px-1.5 py-0.5 rounded bg-red-950 border border-red-800 text-red-300' }, 'no response: ' + failed.join(', ')) : null,
       feEl('span', { class: 'px-1.5 py-0.5 rounded bg-gray-800 border border-gray-700 text-gray-500' }, 'checked ' + checked)),
     feEl('p', { class: 'text-[11px] text-gray-600 mt-3' }, 'Describes how consistent the public record is. It is not a judgement that an organisation is trustworthy or not. Each sentence links to the card it comes from.')));
@@ -178,11 +179,13 @@ function cpRender(el, d) {
   const ttGap = ((tt.gap || {}).months) || 0;
   const ttText = tt.evidence === 'match' ? 'words shared beyond the domain name: ' + tt.shared.join(', ') + '. No sign of a change of owner.'
     : tt.evidence === 'break' ? 'no words shared beyond the domain name, across a ' + ttGap + ' month gap between them. This is evidence of a break.'
+    : tt.evidence === 'not_run' ? 'not run (snapshot fetch failed: ' + (tt.failed || []).join(', ') + ').'
     : 'no evidence either way (' + (tt.reason || 'not enough data') + ').';
   const pre = a.pre_registration;
   const preText = !pre ? null : pre.kind === 'parked' ? 'only parking or for-sale pages'
     : pre.kind === 'different' ? 'a different site (title: ' + pre.title + ', ' + pre.date + ')'
     : pre.kind === 'untitled' ? 'pages that are not parking pages but carry no title'
+    : pre.kind === 'fetch_failed' ? 'not known: the snapshot from before that date could not be fetched'
     : 'captures exist, but none could be read';
   el.appendChild(cpCardShell('archive', 'Archive history', d, a.ok ? [
     cpKv('First capture', a.first_capture || 'none'),
@@ -195,7 +198,7 @@ function cpRender(el, d) {
         feEl('p', { class: 'text-[10px] text-gray-500 uppercase tracking-wide' }, s.role + ' snapshot, ' + s.date),
         s.ok ? [feEl('p', { class: 'text-xs text-gray-200 mt-1 break-words' }, 'title: ' + (s.title || '(none)')), feEl('p', { class: 'text-xs text-gray-400 break-words' }, 'og:site_name: ' + (s.og_site_name || '(none)')),
                 s.parked ? feEl('p', { class: 'text-[10px] text-yellow-400 mt-1' }, 'parking or for-sale page: not compared') : null]
-             : feEl('p', { class: 'text-xs text-gray-500 mt-1' }, 'could not be fetched'),
+             : feEl('p', { class: 'text-xs ' + (s.fetch_failed ? 'text-red-400' : 'text-gray-500') + ' mt-1' }, s.fetch_failed ? 'snapshot fetch failed' : 'could not be read'),
         feEl('a', { href: s.replay_url, target: '_blank', rel: 'noopener noreferrer', class: 'text-[10px] text-amber-400 hover:underline' }, 'open in Wayback')))) : null,
     preText ? cpKv('Before registration', preText, pre.kind === 'different' ? 'text-yellow-400' : null) : null,
     feEl('p', { class: 'text-xs text-gray-400 mt-3' }, 'Title comparison, earliest against latest snapshot that is not a parking page' + ((tt.compared || []).length === 2 ? ' (' + tt.compared.join(' and ') + ')' : '') + ', with the domain\'s own words, the TLD and common words removed: ' + ttText),
@@ -290,7 +293,7 @@ function cpPdf(d) {
     st.doc.setFont(FE_PDF.SANS, 'bold'); st.doc.setFontSize(15); st.doc.setTextColor(rgb[0], rgb[1], rgb[2]);
     st.doc.text(String(d.verdict), st.M + 4, st.y + 7); st.y += 11;
     for (const s of d.sentences || []) feText(st, s.text + (s.card ? ' [' + cpCardTitle(s.card) + ']' : ''), { size: 9.5, gapAfter: 0.5 });
-    feText(st, d.responded + ' of ' + d.queried + ' sources responded.', { size: 8.5, color: FE_PDF.muted, gapAfter: 1 });
+    feText(st, d.responded + ' of ' + d.queried + ' sources responded' + ((d.sources || []).some(s => !s.ok && s.key === 'wayback_snapshots') ? ' (archive snapshot failed)' : '') + '.', { size: 8.5, color: FE_PDF.muted, gapAfter: 1 });
     const r = c.registration || {};
     feHeading(st, 'Registration');
     feKeyVal(st, 'Created', r.created || '-'); feKeyVal(st, 'Expires', r.expires || '-'); feKeyVal(st, 'Registrar', r.registrar || '-');
@@ -300,11 +303,11 @@ function cpPdf(d) {
     if (a.ok) {
       feKeyVal(st, 'First capture', a.first_capture || 'none'); feKeyVal(st, 'Latest capture', a.latest_capture || 'none');
       feKeyVal(st, 'Months with captures', String(a.months_with_captures || 0)); feKeyVal(st, 'Longest gap', (a.longest_gap || {}).months ? a.longest_gap.months + ' months (' + a.longest_gap.from + ' to ' + a.longest_gap.to + ')' : '-');
-      for (const s of a.snapshots || []) feKeyVal(st, s.role + ' ' + s.date, s.ok ? 'title: ' + (s.title || '(none)') + '; og:site_name: ' + (s.og_site_name || '(none)') + (s.parked ? '; parking or for-sale page, not compared' : '') : 'could not be fetched');
+      for (const s of a.snapshots || []) feKeyVal(st, s.role + ' ' + s.date, s.ok ? 'title: ' + (s.title || '(none)') + '; og:site_name: ' + (s.og_site_name || '(none)') + (s.parked ? '; parking or for-sale page, not compared' : '') : (s.fetch_failed ? 'snapshot fetch failed' : 'could not be read'));
       const pre = a.pre_registration;
-      if (pre) feKeyVal(st, 'Before registration', pre.kind === 'parked' ? 'only parking or for-sale pages' : pre.kind === 'different' ? 'a different site (title: ' + pre.title + ', ' + pre.date + ')' : pre.kind === 'untitled' ? 'pages that are not parking pages but carry no title' : 'captures exist, but none could be read');
+      if (pre) feKeyVal(st, 'Before registration', pre.kind === 'parked' ? 'only parking or for-sale pages' : pre.kind === 'different' ? 'a different site (title: ' + pre.title + ', ' + pre.date + ')' : pre.kind === 'untitled' ? 'pages that are not parking pages but carry no title' : pre.kind === 'fetch_failed' ? 'not known: the snapshot from before that date could not be fetched' : 'captures exist, but none could be read');
       const tt = a.title_test || {};
-      feKeyVal(st, 'Title comparison', (tt.evidence === 'none' ? 'no evidence either way' : tt.evidence) + (tt.reason ? ' (' + tt.reason + ')' : ''));
+      feKeyVal(st, 'Title comparison', (tt.evidence === 'none' ? 'no evidence either way' : tt.evidence === 'not_run' ? 'not run' : tt.evidence) + (tt.reason ? ' (' + tt.reason + ')' : ''));
     } else feText(st, 'The Wayback CDX API did not answer.', { size: 9.5 });
     const m = c.mail || {};
     feHeading(st, 'Mail');

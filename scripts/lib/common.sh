@@ -626,9 +626,79 @@ fe_install_nrd() {
     [[ "$DRY_RUN" == "true" ]] || fe_ok "NRD feed timer installed and enabled"
 }
 
+fe_cf_refresh_disabled() {
+    grep -qE '^[[:space:]]*CLOUDFLARE_IPS_REFRESH=["'"'"']?false' "$FE_ENV_FILE" 2>/dev/null
+}
+
+# Cloudflare edge ranges (v3.40.2): one list for nginx and the app, refreshed
+# daily by falconeye-cf-ips.timer. Installs the units, retires the pre-v3.40.2
+# hand-installed cron (it wrote set_real_ip_from lines to a file no nginx config
+# included; moved into the backup directory, not deleted), and runs the refresh
+# once. A failed download is a warning: the last good list (or the seed in
+# app/utils/cloudflare_ips.py) stays in force, and nginx keeps its snippet.
+fe_install_cf_ips() {
+    local svc_src="$FE_APP_SRC/deploy/falconeye-cf-ips.service"
+    local tmr_src="$FE_APP_SRC/deploy/falconeye-cf-ips.timer"
+    local svc_dest="/etc/systemd/system/falconeye-cf-ips.service"
+    local tmr_dest="/etc/systemd/system/falconeye-cf-ips.timer"
+    if [[ ! -f "$svc_src" || ! -f "$tmr_src" ]]; then
+        fe_warn "Cloudflare range refresh files missing in deploy/, skipping"
+        return 0
+    fi
+    if fe_cf_refresh_disabled; then
+        fe_say "Cloudflare range refresh disabled (CLOUDFLARE_IPS_REFRESH=false), disabling its timer"
+        fe_run systemctl disable --now falconeye-cf-ips.timer 2>/dev/null || true
+        return 0
+    fi
+
+    local changed=false src dest name
+    for pair in "$svc_src|$svc_dest|falconeye-cf-ips.service" "$tmr_src|$tmr_dest|falconeye-cf-ips.timer"; do
+        IFS='|' read -r src dest name <<< "$pair"
+        if [[ -f "$dest" ]] && cmp -s "$src" "$dest"; then
+            continue
+        fi
+        fe_run cp "$src" "$dest"
+        changed=true
+        fe_say "Cloudflare range refresh file updated: $name"
+    done
+    if [[ "$changed" == "true" ]]; then
+        fe_run systemctl daemon-reload
+    fi
+
+    # The old hand-installed cron. Retired only when nothing in nginx includes
+    # its output, which is what made it dead weight.
+    local old_cron=/etc/cron.d/refresh-cf-cidr old_script=/usr/local/bin/refresh-cf-cidr.sh
+    local old_out="$FE_NGINX_DIR/cloudflare-cidrs.conf"
+    if [[ -f "$old_cron" ]] && grep -q "refresh-cf-cidr" "$old_cron" \
+       && ! grep -rqs "cloudflare-cidrs.conf" "$FE_NGINX_DIR"/nginx.conf "$FE_NGINX_DIR"/conf.d \
+            "$FE_NGINX_DIR"/sites-enabled "$FE_NGINX_DIR"/snippets; then
+        local keep="${FE_BACKUP_DIR:-/opt/falconeye/backups}/retired-cf-cidr-$(date -u +%Y%m%d-%H%M%S)"
+        fe_run install -d -m 0700 "$keep"
+        local f
+        for f in "$old_cron" "$old_script" "$old_out"; do
+            [[ -e "$f" ]] && fe_run mv "$f" "$keep/"
+        done
+        fe_say "retired the old refresh-cf-cidr cron (its output was not included by nginx); kept in $keep"
+    fi
+
+    fe_run systemctl enable falconeye-cf-ips.timer
+    fe_run systemctl start falconeye-cf-ips.timer
+    if [[ "$DRY_RUN" == "true" ]]; then
+        fe_run systemctl start falconeye-cf-ips.service
+        return 0
+    fi
+    if systemctl start falconeye-cf-ips.service; then
+        fe_ok "Cloudflare ranges refreshed: $(grep -vc '^#' "$(dirname "$FE_DB")/cloudflare-ips.txt" 2>/dev/null || echo '?') ranges in $(dirname "$FE_DB")/cloudflare-ips.txt"
+    else
+        fe_warn "the Cloudflare range refresh did not complete; the last good list stays in force."
+        fe_warn "  journalctl -u falconeye-cf-ips.service -n 20"
+    fi
+}
+
 # The sweep timer (v3.39.0): every 15 minutes, app.sweep deletes one-time
 # results past their TTL, redacts stale run rows, and deletes expired Company
-# dossiers and Image Search temp files. Always installed: it is what makes the
+# dossiers, Image Search temp files and (v3.40.2) expired Counterparty Check
+# results. Always installed: it is what makes the
 # retention the privacy policy states true.
 fe_install_sweep() {
     local svc_src="$FE_APP_SRC/deploy/falconeye-sweep.service"
@@ -776,6 +846,15 @@ fe_install_nginx_snippets() {
         [[ -e "$file" ]] || continue
         name="$(basename "$file")"
         compare="$file"
+        # v3.40.2: once falconeye-cf-ips has written a list, it owns this
+        # snippet (rendered from the live list). Copying the repository seed
+        # over it would roll back a Cloudflare range change.
+        # With CLOUDFLARE_IPS_REFRESH=false the operator keeps their own ranges
+        # in it (not behind Cloudflare), so an existing file is left alone too.
+        if [[ "$name" == "cloudflare-origin-allow.conf" && -f "$dest/$name" ]] \
+           && { [[ -s "$(dirname "$FE_DB")/cloudflare-ips.txt" ]] || fe_cf_refresh_disabled; }; then
+            continue
+        fi
 
         # In a dry run the checkout has not moved yet, so comparing the working
         # tree reports "unchanged" for exactly the snippet the upgrade is about

@@ -2,7 +2,7 @@
 
 **Free, self-hosted OSINT investigator's toolkit.** 21 investigative tabs in one interface: Counterparty Check (is the organisation behind an email domain consistent with what it claims), Case File (pin results from any tab, hash them, time-stamp the case with RFC 3161 and export it for offline verification), crypto wallet tracing, phishing kit fingerprinting, domain intelligence, Telegram OSINT, IP reputation, email header forensics with LLM-powered scam detection, Google dork generation, suspicious script deobfuscation, URL expansion and redirect chain analysis, QR code decoding, company dossiers, reverse image search, username enumeration across 965 platforms, Have I Been Pwned breach checks, global + PH/SEA ransomware victim tracking, attack surface management for domains you control, phishing domain hunting for brand impersonation, traceroute mapping (Route Map), and a fictional sock-puppet persona generator with dossier export. Eleven of the tabs are also exposed as MCP tools for Claude Code and Claude Desktop. The home page carries a Philippines-focused threat pulse and a curated news strip. The IP Reputation and Email Header tabs also compose abuse reports to the responsible provider (RDAP contact lookup, with optional Mailgun send).
 
-Current version: **3.40.1**
+Current version: **3.40.2**
 
 Live instance: [falconeye.osintph.info](https://falconeye.osintph.info)
 
@@ -79,7 +79,7 @@ FalconEye is the workbench an OSINT investigator opens when a new lead arrives. 
 | **Route Map** | Map the real network path to a target and draw it on a world map, starting from where you are. Enter a domain, URL or IP and a RIPE Atlas probe on your own network runs the traceroute; or paste a trace, or run one yourself and pipe it to a single-use upload link. Windows `tracert`, Unix `traceroute` and `mtr --report` are all parsed, format auto-detected. Hops are placed **hostname first**: CAIDA Hoiho's published ruleset, then a bundled carrier site-code table, and an IP geolocation database only as a fallback, because a backbone router's address geolocates to wherever its operator registered the prefix. Every placement is then checked against the speed of light (about 100 km per ms of round trip) and rejected if the measured RTT could not reach it, so a Tata router cannot be drawn in Harare at the same RTT as San Jose. Hops that cannot be placed are listed with the reason, never silently dropped. Annotates asymmetric return paths, ICMP rate limiting mistaken for packet loss, and a destination that does not answer ICMP. Your location is asked for through the browser's own permission popup, rounded to about 10 km in the browser, used for the render only, never written to the database and never sent in a URL (only in request bodies, so never in an access log); declining falls back to an offline city picker. Atlas measurements are public and the tab says so. Needs an `ATLAS_API_KEY` for the probe path; paste and upload work without one. |
 | **Attack Surface** | Map the internet-facing surface of a domain you have proven you control (a DNS TXT record, or a one-time link to a role address at the domain), or any domain in operator mode for an authorised engagement. No output of any kind is returned for an unverified or blocked domain outside operator mode. Free and consumer mailbox providers, shared-platform apexes (the PSL private section) and public suffixes are blocked, with one identical response whatever the reason. Passive discovery (certificate transparency, Mnemonic passive DNS, the Wayback Machine) and RIPEstat ASN context feed a light active probe (DNS, HTTP/TLS, header-based tech fingerprint, apex mail posture) and a conservative pure-Python TCP connect scan. Strict scope: only the target's own hosts are probed; a host behind a published CDN edge is marked "behind CDN, ports not scanned" and a CNAME to a third party is recorded as a reference only, never probed or port scanned. Findings cover dangling-CNAME takeover candidates, expiring certificates, exposed admin surfaces, unexpected open services, missing security headers and SPF/DMARC/MTA-STS posture. Scans are one-time: run as a background job with a polled status, shown once and delivered as a watermarked server-side PDF, then purged. Results are deleted when the PDF download completes, or otherwise by the 15-minute sweep timer once an hour old (at most about 75 minutes after the run). FalconEye keeps no scan results, no history and no "my domains" view; what it keeps is a run record (time, mode, counts) and an audit row (counts and, in operator mode, the engagement reference) in which the domain is stored only as HMAC-SHA256 under `FE_HASH_KEY` once the run has finished. Revoking the grant deletes every record held for the domain (grants, domain and verification records, run and audit rows, unexpired results, per-domain rate-limit counters). Every run lists each source as answered, failed or skipped, and a discovery-source failure marks the run INCOMPLETE. Results are bound to the verifying browser session, never a shareable link. |
 | **Phishing Hunt** | Public and ungated: find newly registered and active domains impersonating a brand (PH government and financial brands in mind). Discovery from certificate transparency keyword search, permutations (dnstwist: homoglyph, IDN and punycode, bitsquatting, TLD swap, keyword combos), urlscan.io and URLhaus. Discovery also reads a local newly-registered-domain store populated daily from the free WHOISDS lists by a systemd timer. Each candidate gets DNS, RDAP registration and registrar, hosting ASN, cert freshness and a homepage GET with a favicon hash (a second fetch as a mobile browser when it shows impersonation or a capture field, to catch cloaking); no port scans, no crawling. Ranked verdicts (likely phishing, brand abuse, suspicious, brand-referencing, parked, unknown, unrelated) with evidence and action links (registrar and hosting abuse, Google Safe Browsing, Deep Kit Report, Domain Intel). One-time, delivered as a PDF and deleted when the PDF download completes, or otherwise by the 15-minute sweep timer once an hour old (at most about 75 minutes after the run); what is kept is a run record and an audit row (time, mode, counts) in which the keyword and any legitimate domain are stored only as HMAC-SHA256 under `FE_HASH_KEY` once the run has finished, plus the cached certificate-transparency lookup for the keyword and RDAP and legitimate-site lookups for the domains, in plain text. |
-| **Counterparty Check** | Is the organisation behind an email address or domain consistent with what it claims? Paste an email address, a domain or a URL; for an email address only the domain is used and the part before the @ is dropped in the browser and again on the server. Six signal cards, each with its raw evidence: **registration** (RDAP creation, expiry, registrar, status and every event, through the Hunt RDAP client), **archive history** (Wayback CDX, two requests, up to three snapshots plus at most one more before the registration date; every snapshot goes through Hunt's parking test and parking pages are never compared or read for identity), **mail** (MX provider, SPF, DMARC, four common DKIM selectors reported as "checked, none found" rather than "no DKIM", the Microsoft 365 tenant ID from Microsoft's public sign-in discovery endpoint, and markers such as a GoDaddy NETORGFT tenant name), **website now** (status and redirects locked to the submitted domain, parking detection, hosting IP and ASN from RIPEstat), **identity strings** (phone, street address, site-domain email and licence numbers from page text and schema.org JSON-LD; a legal name only from schema.org JSON-LD or from a copyright line that matches the brand or the site's contact page, never from a "Powered by" or theme credit, with a vendored deny list of theme and builder vendors) and **identity collision** (other registered domains that publish at least two of the same identifiers; shared hosting, registrar, CDN or mail provider never counts; registry wildcards are dropped). A deterministic verdict (ESTABLISHED, CONSISTENT, NEW, NEW NO PRESENCE, RE-REGISTERED, IDENTITY CONFLICT, INCONCLUSIVE, or CONSUMER MAILBOX with no lookup at all) with every sentence linked to its card; RE-REGISTERED says how long ago the current registration started and whether parking pages or a different site were there before. "N of M sources responded", a PDF, and "Pin to case" on every card. Licence numbers are shown as published: PCAB, SEC and DTI are not queried, and urlscan.io is not used. 25 checks per IP per day, 24 hour cache. Also the `counterparty_check` MCP tool. See `docs/counterparty-check.md`. |
+| **Counterparty Check** | Is the organisation behind an email address or domain consistent with what it claims? Paste an email address, a domain or a URL; for an email address only the domain is used and the part before the @ is dropped in the browser and again on the server. Six signal cards, each with its raw evidence: **registration** (RDAP creation, expiry, registrar, status and every event, through the Hunt RDAP client), **archive history** (Wayback CDX, two requests, up to three snapshots plus at most one more before the registration date; every snapshot goes through Hunt's parking test and parking pages are never compared or read for identity), **mail** (MX provider, SPF, DMARC, four common DKIM selectors reported as "checked, none found" rather than "no DKIM", the Microsoft 365 tenant ID from Microsoft's public sign-in discovery endpoint, and markers such as a GoDaddy NETORGFT tenant name), **website now** (status and redirects locked to the submitted domain, parking detection, hosting IP and ASN from RIPEstat), **identity strings** (phone, street address, site-domain email and licence numbers from page text and schema.org JSON-LD; a legal name only from schema.org JSON-LD or from a copyright line that matches the brand or the site's contact page, never from a "Powered by" or theme credit, with a vendored deny list of theme and builder vendors) and **identity collision** (other registered domains that publish at least two of the same identifiers; shared hosting, registrar, CDN or mail provider never counts; registry wildcards are dropped). A deterministic verdict (ESTABLISHED, CONSISTENT, NEW, NEW NO PRESENCE, RE-REGISTERED, IDENTITY CONFLICT, INCONCLUSIVE, or CONSUMER MAILBOX with no lookup at all) with every sentence linked to its card; RE-REGISTERED says how long ago the current registration started and whether parking pages or a different site were there before. "N of M sources responded" (a failed snapshot fetch counts as a source that did not answer, and then the title comparison is marked "not run" rather than "no evidence"), a PDF, and "Pin to case" on every card. Licence numbers are shown as published: PCAB, SEC and DTI are not queried, and urlscan.io is not used. 25 checks per IP per day, 24 hour cache (keyed with a logic version, so an upgrade that changes the verdict logic never serves an older result; expired rows are deleted by the 15-minute sweep). Also the `counterparty_check` MCP tool. See `docs/counterparty-check.md`. |
 | **Case File** | Collect results from every tab into one investigation. Every result card in every tab gets **Pin to case**: a pin stores the tab, the query, the API response as received, the sources it names, the UTC time, the app version and a SHA-256 of a canonical JSON form. Cases live only in the browser (IndexedDB) and in exported files; nothing about a case is stored on the server. A pivot graph (D3) of the domains, IPs, ASNs, certificate fingerprints, Microsoft tenant IDs, email domains (never local parts) and URLs in the pins, where a node opens a compatible tab with the input filled in but never runs the lookup. **Timestamp this case** sends only the manifest hash for an RFC 3161 token from FreeTSA, verified on the server before it is kept. **Export** writes a `.fecase` zip with `VERIFY.txt` holding the openssl commands to check every hash and the token offline; **import** treats the file as untrusted and shows a per-pin verified, mismatch or missing badge. Report as PDF or Markdown, an optional cited LLM summary (off by default) whose sentences are checked against the pins they cite, and **Refresh all pins** with a field-level diff. See `docs/case-file.md`. |
 | **Ransomware Watch** | Global + PH/SEA ransomware victim tracking: world map, regional (PH/SG/MY/ID/TH/VN/HK/TW) comparison with month-over-month trend, latest victims with cross-source corroboration flags, group activity, leak-site mirror health, and a PH-relevant watchlist. Reads a locally scheduled collector's cache only for its core panels, never queries an upstream from the browser there. Two guarded exceptions: a company search (always live against ransomware.live, min 3 characters, rate-limited, degrades to a local partial-cache fallback if upstream is down) and an on-demand country lookup for any country outside the continuously-collected PH/SEA set (cached 24h, rate-limited). Every entry is labelled a claim, never a confirmed fact. Requires a `RANSOMWARE_LIVE_API_KEY` (ransomware.live PRO); RansomLook needs no key. Data attributed to ransomware.live (non-commercial terms) and RansomLook (CC BY 4.0). |
 
@@ -111,7 +111,7 @@ Compose-and-copy works out of the box. Enabling send requires reporter-identity 
 
 ## Security posture
 
-FalconEye is a public, unauthenticated OSINT tool with no login. The following controls are in place as of v3.40.1:
+FalconEye is a public, unauthenticated OSINT tool with no login. The following controls are in place as of v3.40.2:
 
 **SSRF prevention (Phishing Scanner + URL Expander).** All user-supplied URLs pass through the shared `safe_fetch` primitives before any HTTP request is made. `safe_fetch` resolves and validates every hop in a redirect chain independently against a complete blocklist: private/loopback/link-local/reserved/multicast/unspecified ranges (via the Python `ipaddress` stdlib), CGNAT (100.64.0.0/10), NAT64 (64:ff9b::/96), IPv4-mapped IPv6 (::ffff:a.b.c.d unwrapped before check), and the "this" network (0.0.0.0/8). The URL Expander re-runs this check (`resolve_and_check`) at the start of every hop and before its per-hop TLS grab, and rejects embedded userinfo; it does not add a second SSRF implementation. TLS certificate verification is enforced on all outbound fetches (`verify=True`). Response bodies are streamed and size-capped (10 MB by default, 2 MB per hop in the URL Expander) so a target cannot choose how much memory a fetch costs. Fixed-host API calls (Shodan, RDAP, Telegram, etc.) are not routed through `safe_fetch` as they are not SSRF surfaces.
 
@@ -158,7 +158,7 @@ reached from the public instance. See [docs/mcp.md](docs/mcp.md).
 
 **Input validation.** All SQL uses parameterized queries. The only subprocess is `whois` in list-arg form over a strictly validated domain. No `eval`, `exec`, `pickle`, `yaml.load`, or `shell=True` anywhere in the codebase.
 
-**Origin protection.** nginx only accepts inbound connections from Cloudflare IP ranges (IPv4 and IPv6), via `nginx/snippets/cloudflare-origin-allow.conf`. It is a separate file so a deployment that is not behind Cloudflare can drop one `include` rather than edit the vhost; see [docs/deploy-runbook.md](docs/deploy-runbook.md). The gunicorn listener binds to `127.0.0.1:8000` only, and pins `--forwarded-allow-ips 127.0.0.1` so uvicorn trusts `X-Forwarded-For` from the local nginx alone. With `*` it would take the caller-supplied left-most entry and the peer address that Rate limiting depends on would become attacker-chosen. The same range list is enforced a second time in the application (see Rate limiting), so the two must be kept in step: a unit test fails if `nginx/snippets/cloudflare-origin-allow.conf` and `app/utils/cloudflare_ips.py` drift apart, or if the vhost stops including the snippet.
+**Origin protection.** nginx only accepts inbound connections from Cloudflare IP ranges (IPv4 and IPv6), via `nginx/snippets/cloudflare-origin-allow.conf`. It is a separate file so a deployment that is not behind Cloudflare can drop one `include` rather than edit the vhost; see [docs/deploy-runbook.md](docs/deploy-runbook.md). The gunicorn listener binds to `127.0.0.1:8000` only, and pins `--forwarded-allow-ips 127.0.0.1` so uvicorn trusts `X-Forwarded-For` from the local nginx alone. With `*` it would take the caller-supplied left-most entry and the peer address that Rate limiting depends on would become attacker-chosen. The same range list is enforced a second time in the application (see Rate limiting), and since v3.40.2 both come from one list: the daily `falconeye-cf-ips.timer` fetches Cloudflare's published ranges (`https://api.cloudflare.com/client/v4/ips`, public, no key), writes the list the app trusts to `/opt/falconeye/data/cloudflare-ips.txt` and renders the nginx snippet from it, with `nginx -t` before any reload. A download that fails, or a list that is empty, malformed or far shorter than the last good one, is rejected and the last good list stays in force. The ranges in `app/utils/cloudflare_ips.py` are the seed used until the first refresh, and the shipped snippet is generated from them; unit tests fail if the two differ or the vhost stops including the snippet. The refresh never touches a firewall, SSH or Cloudflare settings. Not behind Cloudflare and keeping your own ranges in the snippet? Set `CLOUDFLARE_IPS_REFRESH=false`.
 
 **Unauthenticated endpoints.** `GET /api/scanner/history` is public and returns an explicit column allowlist from `phishing_scans`. `telegram_bot_id` (the live bot token extracted from a kit's exfiltration call) is never in that list; it is returned only to the caller who submitted the scan that found it. Any column added to the table later is withheld until it is listed on purpose.
 
@@ -236,8 +236,9 @@ system packages, the service user and directories, the newest release tag in
 `/opt/falconeye/app_src`, the app venv (with pytest) and the MCP server venv, the
 database, `/opt/falconeye/.env` from `.env.example` (with `FE_HASH_KEY` and
 `ASM_SIGNING_KEY` generated), the systemd service and its timers (NRD feed,
-Ransomware Watch collector, retention sweep, logrotate, journald retention), the
-nginx snippets and vhost, a 30-day placeholder TLS certificate when none exists,
+Ransomware Watch collector, retention sweep, Cloudflare range refresh, logrotate,
+journald retention), the nginx snippets and vhost, a 30-day placeholder TLS
+certificate when none exists, the first Cloudflare range refresh,
 and then it checks `/health`, the page version, the Case File time-stamp
 dependencies and that the MCP server lists all 11 tools. The ten steps are
 written out in "Install, step by step" in
@@ -263,7 +264,7 @@ is the reference; the runbook follows it step for step.
 One command, on the box:
 
 ```bash
-sudo /opt/falconeye/app_src/scripts/upgrade.sh v3.40.1     # a specific tag
+sudo /opt/falconeye/app_src/scripts/upgrade.sh v3.40.2     # a specific tag
 sudo /opt/falconeye/app_src/scripts/upgrade.sh             # the newest tag
 sudo /opt/falconeye/app_src/scripts/upgrade.sh --dry-run   # show, change nothing
 ```
@@ -272,8 +273,9 @@ It backs up `.env`, the database and the installed systemd unit to
 `/opt/falconeye/backups/<timestamp>/`, checks out the tag, installs the system
 packages, creates the MCP venv if the box has none, reinstalls Python packages
 into both venvs **only if a requirements file changed**, copies the systemd
-unit, the timers (NRD feed, Ransomware Watch collector, retention sweep) and the
-nginx snippets **only when they changed**, applies whatever migrations or cache
+unit, the timers (NRD feed, Ransomware Watch collector, retention sweep,
+Cloudflare range refresh) and the nginx snippets **only when they changed**,
+refreshes the Cloudflare ranges once, applies whatever migrations or cache
 flushes the release declares, generates `ASM_SIGNING_KEY` and `FE_HASH_KEY` into
 `.env` if either is missing, installs the logrotate file and the journald
 retention drop-in, restarts the service, and verifies that `/health` and the page
@@ -281,7 +283,17 @@ report the new version, that both venvs can build and verify Case File
 time-stamps, and that the MCP server lists all 11 tools. It lists the
 `.env.example` variables your `.env` does not set (their defaults apply). If a
 check fails, it stops with the rollback command already filled in. Tested from
-3.39.0 and from 3.40.0 to 3.40.1 on clean Ubuntu 24.04 VMs before release.
+3.40.1 and from 3.39.0 to 3.40.2 on clean Ubuntu 24.04 VMs before release.
+
+**Upgrading from 3.39.0 or 3.40.0 as root from an account that does not own
+`/opt/falconeye/app_src`** (logged in as root, or `sudo` from another admin
+account): run this once first, because those versions' upgrade script does the
+checkout before handing over to the new one. `sudo` from the owning account
+(`ubuntu` by default) needs nothing, and from 3.40.1 on the scripts handle it.
+
+```bash
+sudo git config --global --add safe.directory /opt/falconeye/app_src
+```
 
 **It never overwrites your vhost, a certificate, or a `.env` value.** `server_name`,
 your certificate paths and any rate-limit zones live in
@@ -308,9 +320,11 @@ from it and a test fails if the two disagree.
 > `asm_findings`, `asm_snapshots`, `asm_operator_sessions`, `asm_operator_audit`
 > and `asm_rate_limit`.
 
-> **v3.40.0 and v3.40.1 add nothing to this list either.** Counterparty Check's
+> **v3.40.0 to v3.40.2 add nothing to this list either.** Counterparty Check's
 > cache and rate limits and the `host_gate` pacing row are tables in
-> `data/falconeye.db`; Case File keeps cases only in visitors' browsers.
+> `data/falconeye.db`; Case File keeps cases only in visitors' browsers. The
+> Cloudflare range list (`data/cloudflare-ips.txt`, v3.40.2) is regenerated by
+> the daily refresh and needs no backup.
 
 **Essential** means losing it loses something this repository plus a working
 afternoon cannot recreate. **Convenience** means it can be rebuilt, at the cost
@@ -420,7 +434,7 @@ Neither feature needs a key. Every variable is in `.env.example` with its defaul
 | `LLM_CASE_SUMMARY_ENABLED` | `false` | The optional cited LLM summary |
 | `LLM_CASE_SUMMARY_PER_DAY` | `10` | Summaries per client IP per day |
 
-v3.40.1 adds no variable.
+v3.40.1 adds no variable. v3.40.2 adds one, outside these two features: `CLOUDFLARE_IPS_REFRESH` (default `true`), which turns the daily Cloudflare range refresh off on a deployment that is not behind Cloudflare (see Origin protection).
 
 ---
 
@@ -491,6 +505,8 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
 Then open `http://127.0.0.1:8000/`. Hot reload picks up Python and static file changes.
 
+Python 3.11 or later is required: `dnspython` 2.9 (v3.40.2) no longer installs on 3.10. Ubuntu 24.04's 3.12 is what the scripts use.
+
 ### Running tests
 
 ```bash
@@ -502,10 +518,10 @@ pytest tests/ -v
 or Ubuntu's `nodejs`, standard library only) or, on a Mac, JavaScriptCore. With
 neither it is skipped, and `scripts/upgrade.sh` and `provision.sh` warn about it.
 
-Expected baseline on v3.40.1, full suite, nothing ignored:
+Expected baseline on v3.40.2, full suite, nothing ignored:
 
-- **macOS, Python 3.12, a dev venv with the optional packages: 2095 passed, 13 skipped.** The 13 skips need material that is not in the repository: two JPEG EXIF fixtures (`tests/image_search/test_exif.py`), nine tests against real kit bundles (set `FALCONEYE_KIT_BUNDLES`), and two live smoke tests (set `FALCONEYE_LIVE_SMOKE=1`).
-- **Ubuntu 24.04, the app venv `provision.sh` builds: 2081 passed, 27 skipped.** The same 13, plus 10 that need packages the production venv does not carry (`pypdf` 5, `holehe` 2, the MCP SDK 3, which lives in the separate MCP venv) and 4 kit-scope cases that need a live kit source file kept outside git. Measured on clean Ubuntu 24.04 VMs on 2026-11-29.
+- **macOS, Python 3.12, a dev venv with the optional packages: 2137 passed, 13 skipped.** The 13 skips need material that is not in the repository: two JPEG EXIF fixtures (`tests/image_search/test_exif.py`), nine tests against real kit bundles (set `FALCONEYE_KIT_BUNDLES`), and two live smoke tests (set `FALCONEYE_LIVE_SMOKE=1`).
+- **Ubuntu 24.04, the app venv `provision.sh` builds: 2123 passed, 27 skipped.** The same 13, plus 10 that need packages the production venv does not carry (`pypdf` 5, `holehe` 2, the MCP SDK 3, which lives in the separate MCP venv) and 4 kit-scope cases that need a live kit source file kept outside git. Measured on clean Ubuntu 24.04 VMs (arm64 and x86_64) on 2026-11-29.
 
 The Case File XSS test runs in both (Node on Ubuntu, Node or JavaScriptCore on macOS).
 
@@ -571,7 +587,7 @@ falconeye/
 │   │   └── ransomware_collect.py # Scheduled collector (ransomware.live + RansomLook); run by deploy/ransomware-collect.timer
 │   └── utils/
 │       ├── client_ip.py         # CF-Connecting-IP extraction
-│       ├── cloudflare_ips.py    # Published Cloudflare ranges, kept in step with nginx
+│       ├── cloudflare_ips.py    # Cloudflare ranges: seed list, validation, live list, nginx snippet renderer
 │       ├── safe_fetch.py        # SSRF-safe HTTP fetcher for user-supplied URLs
 │       ├── llm_response.py      # LLM JSON validation helpers
 │       ├── prompt_safety.py     # <untrusted_data> fencing for LLM input
@@ -592,9 +608,11 @@ falconeye/
 │   │   └── common.sh            # Shared by provision.sh and upgrade.sh (packages, units, nginx)
 │   ├── release-actions/         # Per-release migrations and cache flushes
 │   ├── migrate_3_39_0.py        # Data migration run by release-actions/3.39.0.sh
+│   ├── refresh_cloudflare_ips.py # Daily Cloudflare range refresh (falconeye-cf-ips.timer)
 │   └── db_init.py               # SQLite schema initializer
 ├── deploy/                      # System files, every one installed by both scripts
 │   ├── falconeye-asm-monitor.service / .timer
+│   ├── falconeye-cf-ips.service / .timer # Cloudflare range refresh for nginx and the app, daily
 │   ├── falconeye-nrd.service / .timer   # Phishing Hunt NRD feed, daily
 │   ├── falconeye-sweep.service / .timer # Retention sweep (app/sweep.py), every 15 minutes
 │   ├── ransomware-collect.service / .timer # Ransomware Watch collector, every 30 minutes
@@ -612,7 +630,7 @@ falconeye/
 ├── nginx/
 │   ├── falconeye.conf           # nginx vhost
 │   ├── snippets/
-│   │   ├── cloudflare-origin-allow.conf   # Origin lock; drop it if not behind Cloudflare
+│   │   ├── cloudflare-origin-allow.conf   # Origin lock (generated on servers); drop it if not behind Cloudflare
 │   │   └── security-headers.conf          # CSP/HSTS/nosniff, included per location
 │   └── conf.d/
 │       └── goaccess-logformat.conf        # Optional GoAccess log format
@@ -654,7 +672,7 @@ FalconEye does not maintain user accounts.
 - Source IP is stored for rate limiting, 48 hours for most features (30 days for Attack Surface and Phishing Hunt), pruned the next time that feature records a call.
 - Request logs (nginx, kept 14 days by the distribution's logrotate on the live instance; gunicorn's own logs, rotated daily and kept 14 days by `deploy/logrotate/falconeye`) contain the looked-up value for tabs that put it in the URL. Route Map coordinates never travel in a URL.
 - Functional cookies only: `fe_theme`, `fe_sidebar_collapsed`, and for Attack Surface `asm_grant` and the operator's `asm_operator`. Cloudflare sets its own security cookies.
-- Counterparty Check uses the domain only: the part of an email address before the @ is dropped in the browser and again on the server, and is never logged, cached or sent anywhere. Results are cached 24 hours under a keyed HMAC of the domain. A consumer mailbox (gmail.com and the like) is answered with no lookup.
+- Counterparty Check uses the domain only: the part of an email address before the @ is dropped in the browser and again on the server, and is never logged, cached or sent anywhere. Results are cached 24 hours under a keyed HMAC of the domain and deleted by the 15-minute sweep after that. A consumer mailbox (gmail.com and the like) is answered with no lookup.
 - Case File keeps cases only in the browser (IndexedDB, and `fe_case_active` in local storage) and in exported files. The server stores nothing about a case; a time-stamp sends only the manifest SHA-256, and the optional summary (off by default) sends pin contents to Anthropic only when the visitor presses its button.
 - No third-party advertising or analytics
 
@@ -695,6 +713,7 @@ AGPL-3.0. Strong copyleft: if you run a modified version as a network service, y
 - crt.sh, Cert Spotter (certificate transparency)
 - RDAP.org (RDAP queries)
 - RIPEstat (ASN data)
+- Cloudflare's published IP range list (the origin allow list and the trusted-proxy check)
 - Internet Archive Wayback Machine (archive history for Counterparty Check)
 - FreeTSA (RFC 3161 time-stamps for Case File)
 - JSZip (Case File export and import, vendored, MIT)

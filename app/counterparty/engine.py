@@ -152,11 +152,15 @@ def _snapshot_record(role: str, row: list, raw: dict) -> dict:
     """One fetched snapshot, with the shared parking test applied (v3.40.1)."""
     from app.hunt.candidate import detect_parked
     ok = bool(raw.get("ok") and raw.get("body"))
+    # v3.40.2: a fetch that failed (timeout, refusal, error) is not the same as a
+    # capture that was fetched and turned out empty. It is reported, counted in
+    # "sources responded" and stops the title test from running.
+    fetch_failed = not raw.get("ok")
     body = raw.get("body", "") if ok else ""
     si = ident.site_identity(body) if ok else {}
     parked = detect_parked(ident.strip_wayback(body), str(row[1])) if ok else {"parked": False, "landing": ""}
     return {"role": role, "timestamp": str(row[0]), "date": _ts_date(row[0]), "original": str(row[1]),
-            "ok": ok, "parked": bool(parked.get("parked")), "landing": parked.get("landing", ""),
+            "ok": ok, "fetch_failed": fetch_failed, "parked": bool(parked.get("parked")), "landing": parked.get("landing", ""),
             "replay_url": f"https://web.archive.org/web/{row[0]}/{row[1]}", "_body": body, **si}
 
 
@@ -170,6 +174,11 @@ def _prereg_summary(before: list) -> dict:
                 "date": last["date"]}
     if real:
         return {"kind": "untitled", "date": max(real, key=lambda s: s["timestamp"])["date"]}
+    failed = [s for s in before if s.get("fetch_failed")]
+    if failed:
+        # v3.40.2: a snapshot that would say what was there failed to load, so
+        # the sentence says that instead of guessing "only parking pages".
+        return {"kind": "fetch_failed", "date": max(failed, key=lambda s: s["timestamp"])["date"]}
     if any(s["ok"] for s in before):
         return {"kind": "parked"}
     return {"kind": "unreadable"}
@@ -301,7 +310,18 @@ async def check(domain: str, sources, now: datetime | None = None) -> dict:
     # gap measured only between those two captures. A parking page has no site
     # identity, so it is never compared.
     readable = sorted((s for s in snapshots if s["ok"] and not s["parked"]), key=lambda s: s["timestamp"])
-    if len(readable) >= 2:
+    failed_snaps = [s for s in snapshots if s.get("fetch_failed")]
+    # v3.40.2: a failed fetch that could have been one of the two compared
+    # snapshots (fewer than two readable, or the failure lies outside the
+    # compared window) means the test was not run, not that it found nothing.
+    blocked = failed_snaps and (len(readable) < 2 or any(
+        f["timestamp"] < readable[0]["timestamp"] or f["timestamp"] > readable[-1]["timestamp"]
+        for f in failed_snaps))
+    if blocked:
+        ttest = {"evidence": "not_run", "shared": [], "compared": [],
+                 "failed": [f"{f['role']} {f['date']}" for f in failed_snaps],
+                 "reason": "snapshot fetch failed"}
+    elif len(readable) >= 2:
         a, b = readable[0], readable[-1]
         window_gap = archive_shape([m for m in months if a["timestamp"][:6] <= m <= b["timestamp"][:6]])["longest_gap"]
         ttest = V.title_test(a, b, window_gap.get("months", 0), domain)
@@ -383,6 +403,11 @@ async def check(domain: str, sources, now: datetime | None = None) -> dict:
         {"key": "wayback", "label": "Wayback CDX", "ok": bool(cdx_s.get("ok") and cdx_l.get("ok"))},
         {"key": "website", "label": f"{domain} (direct)", "ok": bool(website_answered)},
     ]
+    if snapshots:
+        # v3.40.2: the snapshot fetches count as a source of their own.
+        bad = [f"{s['role']} {s['date']}" for s in snapshots if s.get("fetch_failed")]
+        srcs.append({"key": "wayback_snapshots", "label": "Wayback snapshots", "ok": not bad,
+                     **({"failed_note": "archive snapshot failed: " + ", ".join(bad)} if bad else {})})
     if ip:
         srcs.append({"key": "ripestat", "label": "RIPEstat", "ok": bool(net_r and net_r.get("ok"))})
     if oidc_r is not None:

@@ -94,7 +94,13 @@ def test_osintph_info_control():
 def test_replay_reproduces_the_recorded_live_verdict(domain):
     r, fx, _ = replay(domain)
     assert r["verdict"] == fx["live_verdict"]
-    assert [r["responded"], r["queried"]] == fx["live_responded"]
+    # The fixtures were recorded on 3.40.1; v3.40.2 added the snapshot fetches
+    # as a source of their own, so compare the rest and require that one to
+    # have answered (a valid fixture has no failed snapshot).
+    others = [s for s in r["sources"] if s["key"] != "wayback_snapshots"]
+    assert [sum(s["ok"] for s in others), len(others)] == fx["live_responded"]
+    snap = [s for s in r["sources"] if s["key"] == "wayback_snapshots"]
+    assert all(s["ok"] for s in snap)
 
 
 # ---------- synthetic ----------

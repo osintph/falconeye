@@ -97,7 +97,9 @@ def title_test(earliest: dict | None, latest: dict | None, gap_months: int,
                domain: str) -> dict:
     """Compare the earliest and latest snapshot titles.
 
-    Returns {"evidence": "break"|"match"|"none", ...}. "none" means the test says
+    Returns {"evidence": "break"|"match"|"none", ...}. The engine sets a fourth
+    value, "not_run", when a snapshot fetch failed (v3.40.2); it counts as no
+    evidence in the rules. "none" means the test says
     nothing either way: a snapshot is missing, or one has no tokens left once the
     domain's own words are removed. A "break" also needs a capture gap of at
     least REREG_GAP_MONTHS between the two.
@@ -144,7 +146,7 @@ def decide(sig: dict, now: datetime) -> dict:
 
     *sig* keys: domain, groups {name: bool answered}, rdap_ok, dns_ok,
     created (ISO), events (list), first_capture (YYYYMMDD...), capture_months,
-    longest_gap {months, from, to}, title_test, prereg ({kind: parked|different|
+    longest_gap {months, from, to}, title_test, prereg ({kind: parked|different|untitled|fetch_failed|
     unreadable, title}, for the date rule), live_site (bool, a non-parked
     site answered), parked (bool), collisions (list), mail_provider, tenant_id.
     Returns {verdict, sentences: [{text, card}], groups_answered, rules}.
@@ -201,6 +203,10 @@ def decide(sig: dict, now: datetime) -> dict:
             elif pre.get("kind") == "different":
                 say(f"Before that date a different site was published at this name "
                     f"(title: {pre.get('title')}).", "archive")
+            elif pre.get("kind") == "fetch_failed":
+                say("Before that date the archive holds captures at this name, but the snapshot "
+                    "that would show what was there could not be fetched, so this check does not "
+                    "say what it was.", "archive")
             elif pre.get("kind") == "untitled":
                 say("Before that date the archive holds pages at this name that are not parking "
                     "pages but carry no title.", "archive")

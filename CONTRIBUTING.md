@@ -36,6 +36,7 @@ PR checklist:
 - [ ] If you added an API endpoint, add it to the README's API table
 - [ ] If you added user-facing functionality, update the README's tab list and sitemap.xml
 - [ ] If you added an LLM-powered feature, follow the safeguard pattern: hardcoded model, per-IP daily rate limit, env kill switch, prompt caching
+- [ ] If you changed anything under `app/counterparty/` that can alter what a check returns (or Hunt's `detect_parked`), bump `COUNTERPARTY_LOGIC_VERSION` in `app/counterparty/__init__.py` and run `python -m tests.counterparty.test_logic_version --refresh`. The cache key carries that number, so old results are never served after an upgrade; `tests/counterparty/test_logic_version.py` fails if you forget
 - [ ] Tested locally with `uvicorn app.main:app --reload`
 - [ ] No secrets, API keys, or operator hostnames committed
 

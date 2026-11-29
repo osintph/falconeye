@@ -115,7 +115,7 @@ The file is untrusted input. The archive may contain only the files listed above
 (unknown fields refused). Every pin's hash is recomputed and shown as **verified**,
 **hash mismatch** or **missing**; a pin file not in the manifest is not imported. A
 time-stamp token is verified on the server (`POST /api/case/verify-token`, only the
-token and the hash are sent). Everything is rendered as text: `casefile.js` and
+token and the hash are sent, 20 requests per minute per IP, nothing stored). Everything is rendered as text: `casefile.js` and
 `counterparty.js` never use `innerHTML`, `outerHTML`, `insertAdjacentHTML`,
 `document.write` or `eval`. `tests/unit/test_casefile_dom_safety.py` runs the real
 code against a malicious case file with script tags and HTML in every string

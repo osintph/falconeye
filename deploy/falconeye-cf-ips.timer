@@ -1,0 +1,18 @@
+# Timer for the FalconEye Cloudflare edge-range refresh.
+#
+# Install to: /etc/systemd/system/falconeye-cf-ips.timer
+# Then: sudo systemctl enable --now falconeye-cf-ips.timer
+#
+# Once a day at 04:20 UTC with a randomized delay. Cloudflare says its ranges
+# change rarely and are published before they go into production, so daily is
+# ample. Persistent catches a run missed while the box was off.
+[Unit]
+Description=FalconEye Cloudflare edge-range refresh timer
+
+[Timer]
+OnCalendar=*-*-* 04:20:00 UTC
+RandomizedDelaySec=1800
+Persistent=true
+
+[Install]
+WantedBy=timers.target

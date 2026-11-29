@@ -9,6 +9,7 @@ from datetime import datetime, timezone, timedelta
 
 import dns.resolver
 import dns.reversename
+import asyncio
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from slowapi import Limiter
@@ -584,16 +585,46 @@ def _normalize_google_ct(fallback: dict, domain: str) -> dict:
 
 # ---- Network attribution (ASN / hosting) ----
 
+# RIPEstat usage (stat.ripe.net/docs/data-api/ripestat-data-api, read 2026-11-29):
+# no request cap, at most 8 concurrent requests per IP address, registration asked
+# above 1000 requests a day, and a "sourceapp" identifier recommended for regular
+# use. Nothing is said about retries. v3.40.2 retries once, after a short pause,
+# on a timeout, a connection error, HTTP 429 or a 5xx: two of seven live checks
+# on 3.40.1 lost RIPEstat to an exception with an empty message, which is how an
+# httpx timeout prints, against a measured answer time of about half a second. Our use stays far inside the concurrency limit (at most
+# two RIPEstat requests in flight per lookup).
+RIPESTAT_SOURCEAPP = "falconeye"
+RIPESTAT_RETRY_DELAY = 1.5
+_RETRYABLE_STATUS = {429, 500, 502, 503, 504}
+
+
+async def ripestat_get(client: httpx.AsyncClient, endpoint: str, resource: str,
+                       *, delay: float | None = None) -> httpx.Response | None:
+    """GET one RIPEstat data call, with one retry. None when both attempts fail."""
+    url = f"https://stat.ripe.net/data/{endpoint}/data.json"
+    params = {"resource": resource, "sourceapp": RIPESTAT_SOURCEAPP}
+    headers = {"User-Agent": f"FalconEye/3.0 ({OPERATOR_CONTACT_UA})"}
+    last = ""
+    for attempt in (1, 2):
+        try:
+            r = await client.get(url, params=params, timeout=RIPESTAT_TIMEOUT, headers=headers)
+            if r.status_code not in _RETRYABLE_STATUS:
+                return r
+            last = f"HTTP {r.status_code}"
+        except (httpx.TimeoutException, httpx.TransportError) as e:
+            last = type(e).__name__
+        if attempt == 1:
+            log.info("RIPEstat %s for %s: %s, retrying once", endpoint, tag(resource), last)
+            await asyncio.sleep(RIPESTAT_RETRY_DELAY if delay is None else delay)
+    log.warning("RIPEstat %s for %s failed twice: %s", endpoint, tag(resource), last)
+    return None
+
+
 async def fetch_network(client: httpx.AsyncClient, ip: str) -> dict | None:
     """RIPEstat network info for an IP, then ASN holder details."""
     try:
-        r = await client.get(
-            f"https://stat.ripe.net/data/network-info/data.json",
-            params={"resource": ip},
-            timeout=RIPESTAT_TIMEOUT,
-            headers={"User-Agent": f"FalconEye/3.0 ({OPERATOR_CONTACT_UA})"},
-        )
-        if r.status_code != 200:
+        r = await ripestat_get(client, "network-info", ip)
+        if r is None or r.status_code != 200:
             return None
         net_data = r.json().get("data", {})
         asns = net_data.get("asns", [])
@@ -609,18 +640,13 @@ async def fetch_network(client: httpx.AsyncClient, ip: str) -> dict | None:
 
         # Get ASN overview for the first ASN
         if asns:
-            asn_r = await client.get(
-                f"https://stat.ripe.net/data/as-overview/data.json",
-                params={"resource": f"AS{asns[0]}"},
-                timeout=RIPESTAT_TIMEOUT,
-                headers={"User-Agent": f"FalconEye/3.0 ({OPERATOR_CONTACT_UA})"},
-            )
-            if asn_r.status_code == 200:
+            asn_r = await ripestat_get(client, "as-overview", f"AS{asns[0]}")
+            if asn_r is not None and asn_r.status_code == 200:
                 asn_data = asn_r.json().get("data", {})
                 result["asn_holder"] = asn_data.get("holder")
         return result
     except Exception as e:
-        log.warning(f"RIPEstat exception for {tag(ip)}: {e}")
+        log.warning("RIPEstat exception for %s: %s %s", tag(ip), type(e).__name__, e)
         return None
 
 

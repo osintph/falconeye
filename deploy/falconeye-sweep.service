@@ -7,8 +7,9 @@
 # It runs app.sweep, which deletes Attack Surface and Phishing Hunt results
 # (payload and PDF) older than ASM_RESULT_TTL_SECONDS, redacts any run row still
 # holding a plain domain or keyword past that TTL, deletes Company dossiers older
-# than PROSPECT_RETENTION_DAYS and Image Search temp files older than their
-# 15-minute lifetime. It reads the same .env as the web service.
+# than PROSPECT_RETENTION_DAYS, Image Search temp files older than their
+# 15-minute lifetime and (v3.40.2) Counterparty Check results older than
+# COUNTERPARTY_CACHE_HOURS. It reads the same .env as the web service.
 [Unit]
 Description=FalconEye sweep (one-time results, dossiers, image temp files)
 After=network-online.target

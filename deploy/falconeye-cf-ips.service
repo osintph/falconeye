@@ -1,0 +1,25 @@
+# FalconEye Cloudflare edge-range refresh (oneshot), fired by falconeye-cf-ips.timer.
+#
+# Install to: /etc/systemd/system/falconeye-cf-ips.service
+# The upgrade and provision scripts install and enable this with its timer, and
+# run it once. It runs as root because it writes an nginx snippet and reloads
+# nginx; it never touches a firewall, SSH or Cloudflare settings.
+#
+# scripts/refresh_cloudflare_ips.py fetches https://api.cloudflare.com/client/v4/ips
+# (public, no key), validates it, writes the list the app trusts
+# (cloudflare-ips.txt next to the database) and renders
+# /etc/nginx/snippets/cloudflare-origin-allow.conf from the same list, with
+# "nginx -t" before any reload. A failed or suspicious download keeps the last
+# good list and exits 2; a failed "nginx -t" restores the old snippet and exits 3.
+# Both show as a failed unit in "systemctl --failed" and the journal.
+[Unit]
+Description=FalconEye Cloudflare edge-range refresh
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/falconeye/app_src
+EnvironmentFile=-/opt/falconeye/.env
+ExecStart=/opt/falconeye/venv/bin/python /opt/falconeye/app_src/scripts/refresh_cloudflare_ips.py

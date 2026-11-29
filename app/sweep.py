@@ -58,10 +58,15 @@ def run() -> int:
         from app.image_search import upload
         return upload.sweep_expired()
 
+    def _counterparty():
+        from app.routers import counterparty
+        return counterparty.sweep_expired()
+
     part("results", _results)
     part("redacted_runs", _redact)
     part("dossiers", _dossiers)
     part("image_temp", _image_temp)
+    part("counterparty_cache", _counterparty)
     log.info("sweep done %s", " ".join(f"{k}={v}" for k, v in results.items()))
     return 1 if failed else 0
 

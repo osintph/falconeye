@@ -158,6 +158,7 @@ fe_install_ransomware_collect
 # ---- 5. nginx ------------------------------------------------------------------
 fe_step "5/9 nginx snippets and conf.d"
 fe_install_nginx_snippets
+fe_install_cf_ips
 fe_sync_nginx_confd
 fe_check_vhost_drift
 fe_nginx_test_reload

@@ -1,4 +1,4 @@
-# Counterparty Check (v3.40.0, updated in v3.40.1)
+# Counterparty Check (v3.40.0, updated in v3.40.1 and v3.40.2)
 
 Answers one question: **is the organisation behind this email address or domain
 consistent with what it claims?** It checks organisations, never people. Typical
@@ -23,7 +23,8 @@ legitimate, safe, scam or fraud, and a test fails if it does.
   like) are refused.
 - No HIBP, Hudson Rock, holehe, username or phone lookups run from this tab.
 - 25 fresh checks per IP per day (`COUNTERPARTY_PER_DAY`), 24 hour cache per domain
-  under a keyed HMAC of the domain. A Refresh on any card re-runs the whole check
+  under a keyed HMAC of the domain and the logic version (see "Cache and the logic
+  version" below). Expired results are deleted by the 15-minute sweep. A Refresh on any card re-runs the whole check
   and counts against the limit, like every Refresh in the app.
 
 ## Signals
@@ -149,7 +150,37 @@ of topnotchconstruction.net.
 
 Every sentence in the verdict card links to the card it comes from. The card shows
 "N of M sources responded", where M counts the upstreams actually queried for
-that domain.
+that domain. Since v3.40.2 the Wayback snapshot fetches are a source of their own
+("Wayback snapshots"), so a failed snapshot shows as, for example, "5 of 6 sources
+responded (archive snapshot failed)".
+
+### Snapshot fetch failures (v3.40.2)
+
+A snapshot that could not be fetched (timeout, refused connection, error) is not
+the same as one that was fetched and turned out empty or parked:
+
+- The Archive card marks it "snapshot fetch failed" and names it (role and date).
+- It counts as a source that did not answer in "N of M sources responded".
+- If it could have been one of the two compared snapshots (fewer than two readable
+  snapshots, or the failed one lies outside the compared pair), the title
+  comparison is "not run (snapshot fetch failed)", never "no evidence". It counts
+  as no evidence in the rules, so it can neither confirm nor break a site.
+- If the snapshot that would show what was at the name before a re-registration
+  fails, the RE-REGISTERED verdict says "the snapshot that would show what was
+  there could not be fetched, so this check does not say what it was", instead of
+  "only parking pages" or a guess.
+
+Tests: `tests/counterparty/test_snapshot_failures.py`.
+
+### RIPEstat (v3.40.2)
+
+RIPEstat's documented usage rules (stat.ripe.net/docs/data-api/ripestat-data-api,
+read 2026-11-29): no request cap, at most 8 concurrent requests per IP address,
+registration asked above 1000 requests a day, and a `sourceapp` identifier
+recommended for regular use. FalconEye sends `sourceapp=falconeye` and retries a
+data call once, after 1.5 seconds, on a timeout, a connection error, HTTP 429 or a
+5xx. A definitive answer (200, 404) is never retried. At most two RIPEstat
+requests are in flight per lookup. Tests: `tests/unit/test_ripestat_retry.py`.
 
 ## Wayback pacing
 
@@ -157,6 +188,28 @@ The Internet Archive refused the server's connections for a while after a burst
 of requests during testing. Wayback requests are spaced across all workers
 (`app/utils/host_gate.py`, 3 s) and skipped for 10 minutes after a refused
 connection; the verdict then says archive history could not be checked.
+
+## Cache and the logic version (v3.40.2)
+
+`COUNTERPARTY_LOGIC_VERSION` in `app/counterparty/__init__.py` is part of the cache
+key. Bump it in the same commit as any change that can alter what a check returns:
+verdict rules, identity extraction, archive handling, source counting, the vendor
+deny list, or Hunt's `detect_parked`, which the archive tests use. A result cached
+under the old number is never served after the upgrade, and the sweep deletes it
+once it is past `COUNTERPARTY_CACHE_HOURS`. No release action or manual flush is
+needed.
+
+`tests/counterparty/test_logic_version.py` hashes every file under
+`app/counterparty/` (except `__init__.py`) plus the source of `detect_parked`, and
+fails when the hash changes and the number does not. After bumping it, record the
+new hash:
+
+```bash
+python -m tests.counterparty.test_logic_version --refresh
+```
+
+The refresh refuses to record a new hash under an unchanged number. History: 1 is
+v3.40.0, 2 is v3.40.1, 3 is v3.40.2.
 
 ## Ground truth
 
@@ -168,7 +221,9 @@ recorded while the archive, RDAP or DNS refused is not valid, and a test fails o
 one. Re-record with pauses between domains: the Internet Archive refused the
 server for a while after bursts during recording. The v3.40.1 fixtures were
 recorded on 2026-11-29 between 00:46 and 00:59 UTC, two minutes apart, with every
-archive call answered.
+archive call answered. They were recorded before the snapshot fetches became a
+source of their own (v3.40.2), so the replay test compares the other sources with
+the recorded count and requires the snapshot source to have answered.
 
 ## MCP
 
