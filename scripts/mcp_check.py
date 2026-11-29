@@ -27,6 +27,10 @@ import pathlib
 import sys
 
 TIMEOUT_SECONDS = 60
+# The tool count the docs publish (README, docs/mcp.md, the runbook). The server
+# must list exactly this many; tests/unit/test_doc_counts.py fails if this and
+# the Tool(...) list in app/mcp_server.py ever differ. v3.40.1.
+DOCUMENTED_TOOL_COUNT = 11
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
@@ -53,6 +57,10 @@ def main() -> int:
         print(f"mcp_check: the server module does not import: {exc}", file=sys.stderr)
         return 1
 
+    if len(expected) != DOCUMENTED_TOOL_COUNT:
+        print(f"mcp_check: the server declares {len(expected)} tools, the docs say "
+              f"{DOCUMENTED_TOOL_COUNT}", file=sys.stderr)
+        return 1
     try:
         listed = asyncio.run(asyncio.wait_for(_list_tools(python), TIMEOUT_SECONDS))
     except Exception as exc:  # noqa: BLE001

@@ -686,6 +686,58 @@ function fePlacePopover(node, label, pop, bounds, gap) {
   return { x: clampX(avoid.x1), y: avoid.y2 + gap, side: 'below', overflow: true };
 }
 
+// Graph layout, after the force simulation (v3.40.1). Every node is a box: its
+// circle plus, when labelled, its label to the right. Boxes are placed in
+// order of importance; a box that overlaps one already placed is moved to the
+// nearest free spot inside the margin, and if there is none it goes to a new
+// row below, growing the graph. So no node or label ever overlaps another,
+// including on the bottom row. Pure, unit tested in tests/js/casefile_harness.js.
+const FE_GRAPH_MARGIN = 14;
+const FE_LABEL_CHAR_W = 6.2;
+
+function feLabelWidth(text) { return text ? Math.ceil(String(text).length * FE_LABEL_CHAR_W) + 14 : 0; }
+
+function feNodeBox(n) {
+  return { x1: n.x - n.r - 2, y1: n.y - Math.max(n.r, 7) - 2,
+           x2: n.x + n.r + 2 + (n.label ? feLabelWidth(n.label) : 0), y2: n.y + Math.max(n.r, 7) + 2 };
+}
+
+function feBoxesOverlap(a, b) { return !(a.x2 <= b.x1 || a.x1 >= b.x2 || a.y2 <= b.y1 || a.y1 >= b.y2); }
+
+function feLayoutNoOverlap(nodes, W, H) {
+  const M = FE_GRAPH_MARGIN, placed = [];
+  let height = H;
+  const fits = n => { const b = feNodeBox(n); return b.x1 >= 0 && b.x2 <= W && b.y1 >= 0 && b.y2 <= height && !placed.some(p => feBoxesOverlap(b, p)); };
+  for (const n of nodes) {
+    const w = feNodeBox(n).x2 - feNodeBox(n).x1;
+    n.x = Math.max(M + n.r, Math.min(W - M - (w - n.r), n.x));
+    n.y = Math.max(M + n.r, Math.min(height - M - n.r, n.y));
+    if (!fits(n)) {
+      const ox = n.x, oy = n.y;
+      let found = false;
+      for (let rad = 8; rad <= 260 && !found; rad += 8) {
+        for (let a = 0; a < 16 && !found; a++) {
+          n.x = ox + Math.cos(a * Math.PI / 8) * rad;
+          n.y = oy + Math.sin(a * Math.PI / 8) * rad;
+          found = fits(n);
+        }
+      }
+      if (!found) {
+        // A new row below everything placed so far.
+        const bottom = placed.reduce((m, p) => Math.max(m, p.y2), 0);
+        n.x = M + n.r; n.y = bottom + Math.max(n.r, 7) + 6;
+        while (!fits(n)) {
+          n.x += 12;
+          if (feNodeBox(n).x2 > W) { n.x = M + n.r; n.y += 18; }
+          if (n.y + Math.max(n.r, 7) + 2 > height) height = n.y + Math.max(n.r, 7) + M;
+        }
+      }
+    }
+    placed.push(feNodeBox(n));
+  }
+  return height;
+}
+
 const FE_KIND_COLOR = { domain: '--am400', 'email domain': '--rd400', ip: '--bl400', asn: '--pu400', tenant: '--gn400', cert: '--or300', url: '--g500' };
 
 function feRenderGraph(host, pins) {
@@ -708,19 +760,25 @@ function feRenderGraph(host, pins) {
     .force('collide', d3.forceCollide(18))
     .stop();
   for (let i = 0; i < 260; i++) sim.tick();
-  nodes.forEach(n => { n.x = Math.max(14, Math.min(W - 14, n.x)); n.y = Math.max(14, Math.min(H - 14, n.y)); });
-  const svg = d3.select(wrap).append('svg').attr('viewBox', '0 0 ' + W + ' ' + H).attr('width', '100%').attr('height', H)
+  nodes.forEach(n => {
+    n.r = 5 + Math.min(6, n.pins.length * 1.5);
+    n.label = labelled.has(n.id) ? (n.value.length > 30 ? n.value.slice(0, 29) + '...' : n.value) : '';
+  });
+  const order = nodes.slice().sort((a, b) => (b.label ? 1 : 0) - (a.label ? 1 : 0) || b.pins.length - a.pins.length);
+  const GH = feLayoutNoOverlap(order, W, H);
+  wrap.style.minHeight = GH + 'px';
+  const svg = d3.select(wrap).append('svg').attr('viewBox', '0 0 ' + W + ' ' + GH).attr('width', '100%').attr('height', GH)
     .attr('class', 'bg-gray-950 border border-gray-800 rounded').attr('role', 'img').attr('aria-label', 'Pivot graph of entities found in the pins');
   svg.append('g').selectAll('line').data(links).enter().append('line')
     .attr('x1', d => d.source.x).attr('y1', d => d.source.y).attr('x2', d => d.target.x).attr('y2', d => d.target.y)
     .attr('stroke', 'rgb(var(--g700))').attr('stroke-width', 1.2);
   const ng = svg.append('g').selectAll('g').data(nodes).enter().append('g').attr('class', 'fe-node').style('cursor', 'pointer')
     .attr('tabindex', 0).attr('role', 'button');
-  ng.append('circle').attr('cx', d => d.x).attr('cy', d => d.y).attr('r', d => 5 + Math.min(6, d.pins.length * 1.5))
+  ng.append('circle').attr('cx', d => d.x).attr('cy', d => d.y).attr('r', d => d.r)
     .attr('fill', d => 'rgb(var(' + (FE_KIND_COLOR[d.kind] || '--g500') + '))').attr('stroke', 'rgb(var(--g950))');
   ng.append('title').text(d => d.kind + ': ' + d.value);
-  ng.filter(d => labelled.has(d.id)).append('text').attr('x', d => d.x + 12).attr('y', d => d.y + 4).attr('font-size', 10).attr('fill', 'rgb(var(--g400))')
-    .text(d => d.value.length > 30 ? d.value.slice(0, 29) + '...' : d.value);
+  ng.filter(d => !!d.label).append('text').attr('x', d => d.x + d.r + 6).attr('y', d => d.y + 4).attr('font-size', 10).attr('fill', 'rgb(var(--g400))')
+    .text(d => d.label);
   let pop = null;
   const close = () => { if (pop && pop.parentNode) pop.parentNode.removeChild(pop); pop = null; };
   const open = (ev, d) => {
@@ -739,8 +797,8 @@ function feRenderGraph(host, pins) {
     let lw = 0;
     try { lw = textEl ? textEl.getComputedTextLength() : 0; } catch (e) { lw = 120; }
     const r = 5 + Math.min(6, d.pins.length * 1.5);
-    const place = fePlacePopover({ x: d.x * sx, y: d.y, r: r * sx }, { x: (d.x + 12) * sx, y: d.y - 8, w: lw * sx, h: 14 },
-      { w: 230, h: pop.offsetHeight || 120 }, { w: wrap.clientWidth || W, h: H });
+    const place = fePlacePopover({ x: d.x * sx, y: d.y, r: r * sx }, { x: (d.x + d.r + 6) * sx, y: d.y - 8, w: lw * sx, h: 14 },
+      { w: 230, h: pop.offsetHeight || 120 }, { w: wrap.clientWidth || W, h: GH });
     pop.style.left = place.x + 'px';
     pop.style.top = place.y + 'px';
     if (place.overflow) wrap.style.minHeight = (place.y + (pop.offsetHeight || 120) + 8) + 'px';

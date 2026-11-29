@@ -1,0 +1,6 @@
+# The test runner, installed into the app venv by scripts/provision.sh and
+# scripts/upgrade.sh (fe_pip_sync) since v3.40.1, so the full suite, including
+# the Case File XSS test (tests/unit/test_casefile_dom_safety.py), runs on the
+# server itself. Not imported by the running app. The version is the one the
+# live box already had.
+pytest==9.1.1

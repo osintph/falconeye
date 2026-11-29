@@ -1,0 +1,28 @@
+# Theme, site-builder and hosting vendors whose names appear in the footers of
+# sites they did not author. A legal name matching one of these (after
+# normalisation, as a contained phrase) is never taken as the site's own legal
+# name, wherever it was found. One name per line. v3.40.1.
+Qode Interactive
+ThemeForest
+Envato
+Elementor
+WordPress
+Automattic
+Wix
+Squarespace
+Hostinger
+GoDaddy
+Weebly
+Shopify
+Jimdo
+Webflow
+Bluehost
+SiteGround
+Namecheap
+ThemeGrill
+ThemeIsle
+Astra
+Divi
+Elegant Themes
+GeneratePress
+OceanWP

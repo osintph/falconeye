@@ -70,9 +70,7 @@ _COPYRIGHT_RE = re.compile(
     r"(?:©|&copy;|\(c\)|copyright)\s*(?:\d{4}\s*(?:[-/]\s*\d{2,4})?\s*)?,?\s*"
     r"([A-Z][A-Za-z0-9&.,' -]{2,80}?)\s*(?:[.|]|all rights|\d{4}|$)",
     re.I)
-_LEGAL_FORM_RE = re.compile(
-    r"\b([A-Z][A-Za-z0-9&' -]{1,60}?\s(?:Inc\.?|Incorporated|Corp\.?|Corporation|Co\.,?\s?Ltd\.?|"
-    r"Company|Ltd\.?|Limited|LLC|L\.L\.C\.|OPC|GmbH|Pty\.?\s?Ltd\.?|PLC))(?![A-Za-z])")
+
 
 _ADDRESS_LINE_RE = re.compile(
     r"\b(\d{1,5}[A-Za-z]?\s+[A-Za-z0-9 .'-]{2,60}?\s(?:Street|St\.|Avenue|Ave\.|Road|Rd\.|Boulevard|"
@@ -83,6 +81,61 @@ _ADDRESS_STOP_RE = re.compile(r"\s(?:Response|Phone|Tel\.?|Telephone|Mobile|Emai
                               r"Open|Hours|Office hours|Contact|Follow|Copyright|Call)\b", re.I)
 _BRGY_RE = re.compile(r"\b((?:Brgy\.?|Barangay)\s+[A-Za-z0-9 .'-]{2,40},\s*[A-Za-z .'-]{2,40}"
                       r"(?:,\s*[A-Za-z .'-]{2,40})?)", re.I)
+
+# Credit lines name whoever built or hosts the site, not who runs it. A name that
+# follows one of these is never a legal name (v3.40.1). Filipino forms included
+# where they are obvious.
+_CREDIT_WORDS = (
+    r"(?:powered\s+by|theme\s+by|designed\s+by|design\s+by|developed\s+by|built\s+with|built\s+by|"
+    r"website\s+by|site\s+by|made\s+with|made\s+by|created\s+by|hosted\s+by|template\s+by|"
+    r"ginawa\s+ni|ginawa\s+ng|dinisenyo\s+ni|disenyo\s+ni|pinapagana\s+ng|gawa\s+ni)")
+_CREDIT_RE = re.compile(_CREDIT_WORDS + r"\W{0,6}$", re.I)       # a credit phrase just before
+_CREDIT_ANY_RE = re.compile(_CREDIT_WORDS, re.I)                  # a credit phrase anywhere
+
+_DATA_DIR = __import__("pathlib").Path(__file__).resolve().parent / "data"
+
+
+def _load_vendors() -> list:
+    try:
+        lines = (_DATA_DIR / "credit_vendors.txt").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    return [normalise("legal_name", ln) for ln in lines if ln.strip() and not ln.startswith("#")]
+
+
+CREDIT_VENDORS: list = []  # filled after normalise() is defined, below
+
+_LABEL_SUFFIXES = ("-ph", "ph", "-inc", "inc", "-corp", "corp")
+_NAME_STOP = {"the", "and", "inc", "corp", "corporation", "company", "co", "ltd", "limited", "llc",
+              "opc", "group", "official", "all", "rights", "reserved", "copyright"}
+
+
+def brand_label(domain: str) -> str:
+    """The registrable domain's first label, without a locale or legal-form suffix:
+    topnotchconstructionph.com gives topnotchconstruction."""
+    label = (domain or "").split(".", 1)[0]
+    for suf in _LABEL_SUFFIXES:
+        if label.endswith(suf) and len(label) - len(suf) >= 4:
+            return label[: -len(suf)].rstrip("-")
+    return label
+
+
+def is_vendor_name(name: str) -> bool:
+    n = normalise("legal_name", name)
+    return any(v and (v == n or f" {v} " in f" {n} ") for v in CREDIT_VENDORS)
+
+
+def shares_brand_token(name: str, domain: str) -> bool:
+    """True when a word of *name* is part of the domain's brand label, or the label
+    is spelled out in the name (Horsies.net, Top-Notch Construction)."""
+    label = brand_label(domain).replace("-", "").lower()
+    if not label:
+        return False
+    words = [w for w in re.findall(r"[a-z0-9]+", (name or "").lower()) if len(w) >= 3 and w not in _NAME_STOP]
+    if any(w in label for w in words if len(w) >= 4) or (words and "".join(words) in label):
+        return True
+    return label in "".join(re.findall(r"[a-z0-9]+", (name or "").lower()))
+
 
 _ORG_TYPES = {
     "organization", "corporation", "localbusiness", "professionalservice",
@@ -149,6 +202,9 @@ def normalise(kind: str, value: str) -> str:
     return _WS_RE.sub(" ", low).strip()
 
 
+CREDIT_VENDORS = _load_vendors()
+
+
 def _jsonld_nodes(body: str):
     for raw in _JSONLD_RE.findall(body or ""):
         try:
@@ -199,7 +255,8 @@ def extract(body: str, page_url: str, domain: str) -> list:
         value = (value or "").strip(" ,.;|-")
         if not value or len(value) < 3:
             return
-        if kind == "legal_name" and (value.lower() in _GENERIC_NAMES or len(value.split()) > 6):
+        if kind == "legal_name" and (value.lower() in _GENERIC_NAMES or len(value.split()) > 6
+                                     or is_vendor_name(value)):
             return
         if kind == "address":
             value = _ADDRESS_STOP_RE.split(value)[0].strip(" ,.;|-")
@@ -263,13 +320,21 @@ def extract(body: str, page_url: str, domain: str) -> list:
         # are the same claim.
         add("licence", f"{label} {number}", "page text", compare=number)
 
+    # Legal names (v3.40.1): only schema.org JSON-LD (above) or a copyright line.
+    # A copyright name that follows a credit phrase is the builder's, never the
+    # site's. One that shares no word with the brand label is kept only as
+    # "needs corroboration": the engine keeps it if the same name appears on the
+    # site's contact or about page, and drops it otherwise.
     for m in _COPYRIGHT_RE.finditer(text):
         name = m.group(1).strip()
         if domain and name.lower().replace(" ", "") in (domain.lower(), domain.split(".")[0].lower()):
             continue
+        if _CREDIT_RE.search(text[max(0, m.start() - 40):m.start()]) or _CREDIT_ANY_RE.search(name):
+            continue
+        before = len(found)
         add("legal_name", name, "copyright line")
-    for m in _LEGAL_FORM_RE.finditer(text):
-        add("legal_name", m.group(1), "page text")
+        if len(found) > before and not shares_brand_token(name, domain):
+            found[-1]["needs_corroboration"] = True
 
     for m in _ADDRESS_TAG_RE.finditer(body):
         add("address", _clean(m.group(1), 200), "<address> element")
@@ -278,6 +343,28 @@ def extract(body: str, page_url: str, domain: str) -> list:
             add("address", m.group(1), "page text")
 
     return found[:60]
+
+
+def corroborate(items: list, contact_bodies: list) -> list:
+    """Keep a copyright-line legal name that shares no word with the brand label
+    only when it also appears on the site's contact or about page, outside any
+    copyright or credit line (a footer repeated on that page proves nothing).
+    Removes the internal flag from every item."""
+    texts = []
+    for body in contact_bodies:
+        t = visible_text(strip_wayback(body or ""))
+        t = _COPYRIGHT_RE.sub(" ", t)
+        t = re.sub(_CREDIT_WORDS + r"[^.|]{0,80}", " ", t, flags=re.I)
+        texts.append(t.lower())
+    out = []
+    for it in items:
+        if it.pop("needs_corroboration", False):
+            name = it["value"].lower()
+            if not any(name in t for t in texts):
+                continue
+            it["method"] = it["method"] + ", also on the contact or about page"
+        out.append(it)
+    return out
 
 
 def _on_domain(host: str, domain: str) -> bool:

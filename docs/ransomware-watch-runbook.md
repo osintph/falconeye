@@ -10,10 +10,9 @@ database, and the watchlist config.
 ## Why these stay outside the tracked tree
 
 Same convention as `FALCONEYE_DB` (the main app database) and the Telegram
-session file: runtime state and host-specific service config don't belong in
-a portable app checkout. `app/collectors/ransomware_collect.py` (the
-collector script itself) **is** tracked, only its scheduling unit and the
-data/config it produces/reads are not.
+session file: runtime state doesn't belong in a portable app checkout. The
+collector script and, since v3.40.1, its systemd service and timer are tracked;
+the data and config it produces and reads are not.
 
 ## Paths on the VPS
 
@@ -22,15 +21,21 @@ data/config it produces/reads are not.
 | Collector script | `/opt/falconeye/app_src/app/collectors/ransomware_collect.py` | Yes (repo) |
 | Database | `/opt/falconeye/data/ransomware.db` | No |
 | Watchlist config | `/opt/falconeye/private/ransomware_watchlist.txt` | No |
-| systemd service | `/etc/systemd/system/ransomware-collect.service` | No |
-| systemd timer | `/etc/systemd/system/ransomware-collect.timer` | No |
+| systemd service | `/etc/systemd/system/ransomware-collect.service` | Yes: `deploy/ransomware-collect.service` (v3.40.1) |
+| systemd timer | `/etc/systemd/system/ransomware-collect.timer` | Yes: `deploy/ransomware-collect.timer` (v3.40.1) |
 
 `RANSOMWARE_LIVE_API_KEY` lives in `/opt/falconeye/.env` (already present,
 loaded via the service's `EnvironmentFile=`). `RANSOMWARE_DB` and
 `RANSOMWARE_WATCHLIST_PATH` default to the paths above in `app/config.py` if
 not overridden.
 
-## systemd unit (reference copy, the live files are deployed directly, not via git)
+## systemd unit (in `deploy/`, installed by both scripts since v3.40.1)
+
+Until v3.40.1 these two files were written to the box by hand, so a provisioned
+box had a Ransomware Watch tab and nothing collecting for it. They now ship in
+`deploy/` byte for byte as they ran on the live box, and `fe_install_ransomware_collect`
+in `scripts/lib/common.sh` copies them only when they changed and enables the
+timer, from both `provision.sh` and `upgrade.sh`. The contents, for reference:
 
 `/etc/systemd/system/ransomware-collect.service`:
 
@@ -90,9 +95,11 @@ the ~6-hourly mirror-health phase is also due this run (it checks
 `collector_runs` for the last `mirror_health` row and skips if under 6h old)
 - there's only one timer, not one per cadence.
 
-Install/enable:
+Installed and enabled by `scripts/provision.sh` and `scripts/upgrade.sh`. By
+hand, it is:
 
 ```bash
+sudo cp /opt/falconeye/app_src/deploy/ransomware-collect.* /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now ransomware-collect.timer
 ```

@@ -26,7 +26,6 @@ SNAPSHOTS_MAX = 3
 
 # Labels a locale or legal-form suffix is stripped from to get the brand label:
 # topnotchconstructionph -> topnotchconstruction.
-_LABEL_SUFFIXES = ("-ph", "ph", "-inc", "inc", "-corp", "corp")
 _VARIANT_TLDS = ("com", "net", "org", "ph", "com.ph", "net.ph", "org.ph", "co", "biz", "info",
                  "online", "site", "store", "shop")
 
@@ -41,12 +40,7 @@ _MATCH_LABELS = {"legal_name": "legal name", "phone": "phone number", "address":
                  "licence": "licence number"}
 
 
-def brand_label(domain: str) -> str:
-    label = domain.split(".", 1)[0]
-    for suf in _LABEL_SUFFIXES:
-        if label.endswith(suf) and len(label) - len(suf) >= 4:
-            return label[: -len(suf)].rstrip("-")
-    return label
+brand_label = ident.brand_label  # one definition, in identity.py (v3.40.1)
 
 
 def _variants(domain: str) -> list:
@@ -154,6 +148,33 @@ def _choose_snapshots(rows: list, gap: dict) -> list:
     return picks[:SNAPSHOTS_MAX]
 
 
+def _snapshot_record(role: str, row: list, raw: dict) -> dict:
+    """One fetched snapshot, with the shared parking test applied (v3.40.1)."""
+    from app.hunt.candidate import detect_parked
+    ok = bool(raw.get("ok") and raw.get("body"))
+    body = raw.get("body", "") if ok else ""
+    si = ident.site_identity(body) if ok else {}
+    parked = detect_parked(ident.strip_wayback(body), str(row[1])) if ok else {"parked": False, "landing": ""}
+    return {"role": role, "timestamp": str(row[0]), "date": _ts_date(row[0]), "original": str(row[1]),
+            "ok": ok, "parked": bool(parked.get("parked")), "landing": parked.get("landing", ""),
+            "replay_url": f"https://web.archive.org/web/{row[0]}/{row[1]}", "_body": body, **si}
+
+
+def _prereg_summary(before: list) -> dict:
+    """What the archive shows at the name before the current registration."""
+    real = [s for s in before if s["ok"] and not s["parked"]]
+    titled = [s for s in real if s.get("title") or s.get("og_site_name")]
+    if titled:
+        last = max(titled, key=lambda s: s["timestamp"])
+        return {"kind": "different", "title": last.get("title") or last.get("og_site_name"),
+                "date": last["date"]}
+    if real:
+        return {"kind": "untitled", "date": max(real, key=lambda s: s["timestamp"])["date"]}
+    if any(s["ok"] for s in before):
+        return {"kind": "parked"}
+    return {"kind": "unreadable"}
+
+
 def _ts_date(ts: str) -> str:
     ts = str(ts)
     return f"{ts[:4]}-{ts[4:6]}-{ts[6:8]}" if len(ts) >= 8 else ts
@@ -207,7 +228,7 @@ async def _candidate_identity(sources, cand: str, sem) -> dict:
         home = await sources.fetch(f"https://{cand}/", cand)
         if not home.get("ok") or not home.get("body"):
             home = await sources.fetch(f"http://{cand}/", cand)
-        items = []
+        items, contact = [], []
         if home.get("ok") and home.get("body"):
             items += ident.extract(home["body"], home.get("url_final") or home["url"], cand)
             for link in ident.contact_links(home["body"], home.get("url_final") or home["url"],
@@ -215,8 +236,9 @@ async def _candidate_identity(sources, cand: str, sem) -> dict:
                 p = await sources.fetch(link, cand)
                 if p.get("ok") and p.get("body"):
                     items += ident.extract(p["body"], p.get("url_final") or link, cand)
+                    contact.append(p["body"])
         return {"domain": cand, "fetched": bool(home.get("ok") and home.get("body")),
-                "items": items}
+                "items": ident.corroborate(items, contact)}
 
 
 async def check(domain: str, sources, now: datetime | None = None) -> dict:
@@ -252,19 +274,47 @@ async def check(domain: str, sources, now: datetime | None = None) -> dict:
     rows = _listing_rows(cdx_l.get("rows") or []) if cdx_l.get("ok") else []
     picks = _choose_snapshots(rows, shape["longest_gap"])
     snaps_raw = await asyncio.gather(*(sources.snapshot(str(r[0]), str(r[1])) for _, r in picks))
-    snapshots = []
-    snap_items = []
-    for (role, r), s in zip(picks, snaps_raw):
-        si = ident.site_identity(s.get("body", "")) if s.get("ok") else {}
-        snapshots.append({"role": role, "timestamp": str(r[0]), "date": _ts_date(r[0]),
-                          "original": str(r[1]), "ok": bool(s.get("ok") and s.get("body")),
-                          "replay_url": f"https://web.archive.org/web/{r[0]}/{r[1]}", **si})
-        if s.get("ok") and s.get("body"):
-            snap_items += ident.extract(s["body"], f"web.archive.org/web/{r[0]}/{r[1]}", domain)
-    earliest = next((s for s in snapshots if s["role"] == "earliest" and s["ok"]), None)
-    latest = next((s for s in snapshots if s["role"] == "latest" and s["ok"]), None)
-    ttest = V.title_test(earliest, latest, shape["longest_gap"].get("months", 0), domain)
+    snapshots = [_snapshot_record(role, r, s) for (role, r), s in zip(picks, snaps_raw)]
     first_capture = months and (rows[0][0] if rows and str(rows[0][0])[:6] == months[0] else months[0] + "01")
+
+    # Date rule context (v3.40.1): when the registration is newer than the first
+    # capture, say what was there before. Fetch at most one extra snapshot, the
+    # last HTML capture before the registration, when the fetched ones do not
+    # already show a site that was not a parking page.
+    created_raw = ((rdap_r.get("parsed") or {}).get("events") or {}).get("registration")
+    created_dt = V.parse_date(created_raw)
+    prereg = None
+    if created_dt and first_capture:
+        first_dt = V.parse_date(first_capture)
+        if first_dt and (created_dt - first_dt).days > V.REREG_MARGIN_DAYS:
+            cut = created_dt.strftime("%Y%m%d%H%M%S")
+            before = [r for r in rows if str(r[0]) < cut]
+            fetched = {s["timestamp"] for s in snapshots}
+            if before and not any(s["ok"] and not s["parked"] and s["timestamp"] < cut for s in snapshots):
+                extra = before[-1]
+                if str(extra[0]) not in fetched:
+                    raw = await sources.snapshot(str(extra[0]), str(extra[1]))
+                    snapshots.append(_snapshot_record("before registration", extra, raw))
+            prereg = _prereg_summary([s for s in snapshots if s["timestamp"] < cut])
+
+    # Title test (v3.40.1): earliest against latest NON-parked snapshot, and the
+    # gap measured only between those two captures. A parking page has no site
+    # identity, so it is never compared.
+    readable = sorted((s for s in snapshots if s["ok"] and not s["parked"]), key=lambda s: s["timestamp"])
+    if len(readable) >= 2:
+        a, b = readable[0], readable[-1]
+        window_gap = archive_shape([m for m in months if a["timestamp"][:6] <= m <= b["timestamp"][:6]])["longest_gap"]
+        ttest = V.title_test(a, b, window_gap.get("months", 0), domain)
+        ttest.update({"compared": [a["date"], b["date"]], "gap": window_gap})
+    else:
+        ttest = {"evidence": "none", "shared": [], "compared": [],
+                 "reason": "fewer than two archived snapshots that are not parking pages"}
+    snap_items = []
+    for s in snapshots:
+        if s.get("_body") and not s["parked"]:
+            snap_items += ident.extract(s["_body"], f"web.archive.org/web/{s['timestamp']}/{s['original']}", domain)
+    for s in snapshots:
+        s.pop("_body", None)
 
     # ---- Identity strings ----
     items = []
@@ -272,6 +322,7 @@ async def check(domain: str, sources, now: datetime | None = None) -> dict:
         if p.get("ok") and p.get("body"):
             items += ident.extract(p["body"], p.get("url_final") or p.get("url"), domain)
     items += snap_items
+    items = ident.corroborate(items, [p.get("body", "") for p in site["pages"] if p.get("ok")])
     dedup, seen = [], set()
     for it in items:
         k = (it["type"], it["norm"])
@@ -353,7 +404,7 @@ async def check(domain: str, sources, now: datetime | None = None) -> dict:
         "rdap_ok": bool(rdap_r.get("ok")), "dns_ok": bool(dns_r.get("ok")),
         "created": created, "events": events, "first_capture": first_capture or None,
         "capture_months": shape["months_with_captures"], "longest_gap": shape["longest_gap"],
-        "title_test": ttest, "live_site": live_site, "parked": parsed_flag(parked),
+        "title_test": ttest, "prereg": prereg, "live_site": live_site, "parked": parsed_flag(parked),
         "collisions": collisions, "collision_checked": bool(items),
         "mail_provider": provider if dns_r.get("ok") else None,
         "tenant_id": (oidc_r or {}).get("tenant_id"),
@@ -373,7 +424,7 @@ async def check(domain: str, sources, now: datetime | None = None) -> dict:
         "archive": {
             "ok": bool(cdx_s.get("ok")), "first_capture": _ts_date(first_capture) if first_capture else None,
             "latest_capture": _ts_date(rows[-1][0]) if rows else (shape.get("last_month")),
-            **shape, "snapshots": snapshots, "title_test": ttest,
+            **shape, "snapshots": snapshots, "title_test": ttest, "pre_registration": prereg,
             "requests": [cdx_s.get("request"), cdx_l.get("request")],
         },
         "mail": {

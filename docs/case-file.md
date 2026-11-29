@@ -129,7 +129,10 @@ and URLs. Archive, registry and lookup-service links are left out. Drawn with th
 D3 already in the page. Selecting a node offers "Open in <tab>" for each tab that
 takes it as input, with the input filled in; it never runs the lookup, because a
 lookup costs rate limit. The popover is placed so it never covers its node or the
-node's label.
+node's label. After the force layout, every node and its label are placed as
+boxes inside a margin so none overlaps another; a box that cannot fit goes to a
+new row and the graph grows (v3.40.1). The busiest 24 nodes are labelled; every
+node's value is in its popover.
 
 ## Report
 

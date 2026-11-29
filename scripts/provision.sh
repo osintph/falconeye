@@ -1,34 +1,39 @@
 #!/bin/bash
-# FalconEye provisioning script, Ubuntu 22.04 / 24.04
+# FalconEye provisioning: a complete install on a clean Ubuntu 24.04, in one run.
 # Run as root: sudo bash scripts/provision.sh [--test]
 #
-# Flags:
-#   --test    Run pytest after installing dependencies and before enabling
-#             the systemd service. Requires the test suite to pass (122 passed,
-#             3 skipped baseline) or the script exits without starting the service.
+# Everything the live instance relies on is installed here, by the same shared
+# functions scripts/upgrade.sh uses (scripts/lib/common.sh). The only thing left
+# for the operator is .env: copy .env.example and fill in the secrets. The
+# inventory of what is installed, and what is deliberately not (operator-only
+# tooling), is in "Install, step by step" in docs/deploy-runbook.md, which follows
+# this script step for step.
 #
-# Note on dependency pinning: requirements.txt pins most packages to known-good
-# versions, but Pillow uses >= instead of ==. Review pip install output for
-# unexpected upgrades before deploying to production. A full pip freeze of the
-# working venv is the safest way to lock a production environment.
+# Flags:
+#   --test    Run the full test suite (pytest, including the Case File XSS test
+#             under Node) after installing, before the service is enabled. Any
+#             failure stops the install with the service left disabled.
+#
+# Environment overrides (all optional): FE_INSTALL_REF (a tag or commit to install;
+# default the newest v* tag), FE_REPO_URL, FE_INSTALL_DIR, FE_SERVICE_USER, and the
+# other FE_* names at the top of scripts/lib/common.sh.
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-# Install and upgrade share one implementation of every step they both do (log
-# directory, systemd unit, nginx snippets, database, health check). Two copies of
-# those steps is how they drifted: the upgrade path missed a unit change in
-# v3.34.2, and this script installed one of the two nginx snippets the vhost
-# includes, so "nginx -t" failed on a genuinely fresh box.
+# Install and upgrade share one implementation of every step they both do. Two
+# copies of those steps is how they drifted: the upgrade path missed a unit
+# change in v3.34.2, and this script installed one of the two nginx snippets the
+# vhost includes, so "nginx -t" failed on a genuinely fresh box.
 # shellcheck source=lib/common.sh
 source "$SCRIPT_DIR/lib/common.sh"
+fe_need_root
 
 REPO_URL="$FE_REPO_URL"
 INSTALL_DIR="$FE_INSTALL_DIR"
 SERVICE_USER="$FE_SERVICE_USER"
 RUN_TESTS=false
 
-# Parse flags
 for arg in "$@"; do
     case "$arg" in
         --test) RUN_TESTS=true ;;
@@ -38,186 +43,153 @@ done
 
 echo "=== FalconEye Provisioning ==="
 
-echo "[1/9] Creating directories..."
-mkdir -p "$INSTALL_DIR/data"
-chown -R "$SERVICE_USER:$SERVICE_USER" "$INSTALL_DIR"
-# The log directory gunicorn writes to, owned by the service user. The unit also
-# declares LogsDirectory=falconeye, so systemd creates and re-owns it on every
-# start; this stays because anyone running gunicorn by hand before the unit is
-# installed has no systemd doing it. Same function the upgrade uses.
-fe_ensure_log_dir
-
-echo "[2/9] Installing system dependencies..."
-# One list, two callers: the same function runs on an upgrade, so a package
-# added for a new feature can no longer reach a fresh install and miss every
-# existing box. The list and the reason for each entry live in
-# scripts/lib/common.sh (FE_SYSTEM_PACKAGES).
+fe_step "1/10 System packages"
+# One list, two callers (FE_SYSTEM_PACKAGES in scripts/lib/common.sh, with the
+# reason for each entry): nginx, Redis, SQLite, Node for the XSS test, and the
+# rest. The same function runs on every upgrade.
 fe_install_system_packages
-
-echo "[3/9] Verifying required binaries..."
 fe_check_binaries || true
 
-echo "[4/9] Cloning repository..."
+fe_step "2/10 Service user and directories"
+fe_ensure_service_user
+fe_ensure_dirs
+# The log directory gunicorn writes to. The unit also declares LogsDirectory=, so
+# systemd re-owns it on every start; this is for anyone running gunicorn first.
+fe_ensure_log_dir
+
+fe_step "3/10 Source code"
 if [[ -d "$INSTALL_DIR/app_src/.git" ]]; then
-    echo "  Repository already present, pulling latest..."
-    git -C "$INSTALL_DIR/app_src" pull --ff-only
+    fe_say "repository already present, fetching tags"
+    git -C "$INSTALL_DIR/app_src" fetch --tags --prune origin
 else
     git clone "$REPO_URL" "$INSTALL_DIR/app_src"
 fi
+# Install a named release, never whatever the default branch happens to hold:
+# FE_INSTALL_REF when given, otherwise the newest v* tag.
+INSTALL_REF="${FE_INSTALL_REF:-$(fe_latest_tag)}"
+if [[ -n "$INSTALL_REF" ]]; then
+    git -C "$INSTALL_DIR/app_src" -c advice.detachedHead=false checkout -q "$INSTALL_REF"
+    fe_say "checked out $INSTALL_REF"
+fi
 chown -R "$SERVICE_USER:$SERVICE_USER" "$INSTALL_DIR/app_src"
 
-echo "[5/9] Creating virtualenv and installing dependencies..."
-python3 -m venv "$INSTALL_DIR/venv"
-"$INSTALL_DIR/venv/bin/pip" install --upgrade pip --quiet
-"$INSTALL_DIR/venv/bin/pip" install -r "$INSTALL_DIR/app_src/requirements.txt" --quiet
-# LLM tabs and .msg upload require packages not in requirements.txt.
-# Install them if not already present; failures are non-fatal.
-"$INSTALL_DIR/venv/bin/pip" install "anthropic>=0.25" "extract-msg>=0.28" --quiet 2>/dev/null || \
-    echo "  [NOTE] anthropic / extract-msg install failed, LLM tabs and .msg upload will be unavailable."
+fe_step "4/10 App venv and Python packages"
+[[ -x "$FE_VENV/bin/python" ]] || python3 -m venv "$FE_VENV"
+"$FE_VENV/bin/pip" install --upgrade pip --quiet
+# requirements.txt and requirements-test.txt into the app venv (and the MCP venv
+# when it already exists), the same function as the upgrade, forced here.
+FE_FORCE_DEPS=true fe_pip_sync "" "HEAD"
 
-echo "[6/9] Initializing database..."
+fe_step "5/10 MCP server venv"
+# The MCP SDK needs a newer uvicorn than the app pins, so it has its own venv
+# with requirements.txt plus requirements-mcp.txt (docs/mcp.md).
+fe_ensure_mcp_venv
+
+fe_step "6/10 Database and keys"
 fe_db_init
-# A new database has nothing to migrate, so record every release action as
+# A new database has nothing to migrate, so every release action is recorded as
 # already applied. Without this the first upgrade would replay flushes written
 # for older schemas against a database that never had them.
 fe_baseline_release_actions
 chown "$SERVICE_USER:$SERVICE_USER" "$INSTALL_DIR/data/falconeye.db"
 chmod 600 "$INSTALL_DIR/data/falconeye.db"
 chmod 700 "$INSTALL_DIR/data"
-
-# Run pre-flight check against existing .env (if present)
+fe_ensure_env_file
 fe_preflight_env
+fe_report_missing_env
 # 2 GB minimum, measured; see "Sizing" in docs/deploy-runbook.md.
 fe_check_memory
-# The run-record HMAC key (v3.39.0), generated into .env when .env exists and
-# lacks one; on a box with no .env yet, step 3 of "Next steps" covers it.
+# The run-record HMAC key and the Attack Surface signing key, generated into .env
+# when .env exists and lacks them (never any other variable).
 fe_ensure_hash_key
+fe_ensure_asm_signing_key
 
 if [[ "$RUN_TESTS" == "true" ]]; then
-    echo "[--test] Running test suite..."
-    cd "$INSTALL_DIR/app_src"
-    if ! "$INSTALL_DIR/venv/bin/python" -m pytest tests/ \
-            -q 2>&1; then
+    fe_step "--test Full test suite"
+    if ! fe_as_service_user env -C "$INSTALL_DIR/app_src" \
+            FALCONEYE_DB=/tmp/falconeye_provision_test.db "$FE_VENV/bin/python" -m pytest tests/ -q -rs; then
         echo "[FAIL] Test suite did not pass. Service will NOT be enabled. Fix the failures and re-run." >&2
         exit 1
     fi
     echo "[--test] Tests passed."
 fi
 
-echo "[7/9] Smoke test: importing the application..."
+fe_step "7/10 Smoke test: importing the application"
 # A missing native library does not fail "pip install". It fails at import, and
 # without this check the first import happens inside a gunicorn worker, where
 # systemd restarts it every 5 seconds and the real traceback scrolls past in the
 # journal. Fail here instead, once, with the actual error in front of the
 # operator and the service left disabled.
 cd "$INSTALL_DIR/app_src"
-if ! "$INSTALL_DIR/venv/bin/python" -c "import app.main"; then
+if ! "$FE_VENV/bin/python" -c "import app.main"; then
     echo "" >&2
     echo "[FAIL] 'import app.main' failed. The service was NOT enabled." >&2
     echo "       An ImportError naming a shared library means a missing system" >&2
-    echo "       package rather than a missing Python one. See the dependency" >&2
-    echo "       list in step 3 above, and 'Prerequisites: system packages' in" >&2
+    echo "       package rather than a missing Python one. See FE_SYSTEM_PACKAGES" >&2
+    echo "       in scripts/lib/common.sh and \"Install, step by step\" in" >&2
     echo "       docs/deploy-runbook.md." >&2
     exit 1
 fi
 echo "  import app.main OK"
 
-# Checked separately because these are subprocesses, not imports: nothing above
-# would have caught them. Not fatal, because the app handles each absence, but
-# it runs BEFORE the service is enabled so the operator sees it.
-fe_check_binaries || true
-
-echo "[8/9] Installing systemd service..."
+fe_step "8/10 systemd service and timers"
 fe_install_unit
 fe_enable_service
 fe_restart_service
-# The timers install here too, so a provisioned box that is never upgraded still
-# has them: the ASM monitoring timer (only when ASM_MONITORING_ENABLED=true, so a
-# fresh box without .env skips it) and the Phishing Hunt NRD feed timer (on by
-# default; its daily oneshot fires at 06:30 UTC, by which point .env exists).
+# Timers: ASM monitoring (only when ASM_MONITORING_ENABLED=true), the Phishing
+# Hunt NRD feed, the Ransomware Watch collector (v3.40.1), the 15-minute sweep,
+# then the gunicorn logrotate file and the journald retention drop-in.
 fe_install_asm_timer
 fe_install_nrd
-# v3.39.0: the 15-minute sweep timer, the gunicorn logrotate file and the
-# journald retention drop-in, the same functions the upgrade uses.
+fe_install_ransomware_collect
 fe_install_sweep
 fe_install_logrotate
 fe_install_journald
-sleep 2
-systemctl status "$FE_SERVICE" --no-pager -l
 
-echo "[9/9] Installing nginx config..."
-# The vhost has two file dependencies. Install them BEFORE the vhost itself or
-# "nginx -t" fails on an unresolved reference and provisioning aborts here.
-#
-# 1. EVERY file in nginx/snippets/ is installed, because the vhost includes more
-#    than one of them: cloudflare-origin-allow.conf (which locks the origin to
-#    Cloudflare edge ranges) and security-headers.conf (included at server level
-#    and inside four locations). Until v3.34.3 this step named the first by hand
-#    and a fresh box failed "nginx -t" on the second. Not behind Cloudflare? See
-#    "Deploying without Cloudflare" in docs/deploy-runbook.md before going live:
-#    as shipped the origin snippet denies everyone.
-# 2. conf.d/goaccess-logformat.conf is OPTIONAL and is NOT installed. It defines
-#    log_format goaccess_cf, which only makes sense behind Cloudflare. See
-#    "GoAccess log format" in docs/deploy-runbook.md.
+fe_step "9/10 nginx"
+# The vhost includes every file in nginx/snippets/ (the Cloudflare origin allow
+# list and the security headers), so they go in FIRST or "nginx -t" fails on an
+# unresolved include. conf.d/goaccess-logformat.conf is OPTIONAL and is NOT
+# installed: it defines log_format goaccess_cf for operator log tooling behind
+# Cloudflare (see "GoAccess log format" in docs/deploy-runbook.md).
 fe_install_nginx_snippets
-
-# The vhost terminates TLS with a Cloudflare Origin CA certificate at these
-# paths. Nothing in this script creates them, and "nginx -t" treats a missing
-# certificate as a fatal error, so say so plainly rather than let nginx fail
-# with a bare "cannot load certificate".
-for cert in /etc/ssl/falconeye/origin.crt /etc/ssl/falconeye/origin.key; do
-    if [[ ! -f "$cert" ]]; then
-        echo "[WARNING] $cert is missing. nginx will refuse to start until it exists."
-        echo "          Behind Cloudflare: issue an Origin CA certificate in the"
-        echo "          dashboard (SSL/TLS > Origin Server) and save it there."
-        echo "          Not behind Cloudflare: use a publicly trusted certificate"
-        echo "          (certbot) and point ssl_certificate at it instead."
-    fi
-done
-
+# The vhost terminates TLS at $FE_SSL_DIR. Without a certificate "nginx -t"
+# refuses to start, so a placeholder is created when none exists (never over a
+# real one). Not behind Cloudflare? See "Deploying without Cloudflare" in
+# docs/deploy-runbook.md before going live: as shipped the origin snippet
+# denies every client that is not a Cloudflare edge.
+fe_ensure_tls_placeholder
 # The vhost is installed HERE and nowhere else. scripts/upgrade.sh never writes
-# it: once a box is live, server_name and the certificate paths in that file are
-# the operator's, not ours.
-cp "$INSTALL_DIR/app_src/nginx/falconeye.conf" /etc/nginx/sites-available/falconeye
+# it: once a box is live, server_name and the certificate paths are the operator's.
+if [[ ! -f /etc/nginx/sites-available/falconeye ]]; then
+    cp "$INSTALL_DIR/app_src/nginx/falconeye.conf" /etc/nginx/sites-available/falconeye
+fi
 ln -sf /etc/nginx/sites-available/falconeye /etc/nginx/sites-enabled/falconeye
 rm -f /etc/nginx/sites-enabled/default
 nginx -t && systemctl reload nginx
 
+fe_step "10/10 Checks"
+VERSION_NOW="$(fe_source_version)"
+fe_health_check "$VERSION_NOW" "$INSTALL_REF"
+# The page carries the version in hand-edited places /health does not cover.
+fe_check_page_version "$VERSION_NOW"
+# v3.39.0: no CONTACT_FORM_ACTION, no contact form. Say so if .env exists.
+fe_check_contact_form
+# v3.40.0: the Case File time-stamp dependencies, in each venv.
+fe_check_case_file
+# The MCP server starts over stdio and lists every tool (scripts/mcp_check.py).
+fe_check_mcp
+
 echo ""
-echo "=== Provisioning complete ==="
+echo "=== Provisioning complete: $VERSION_NOW is running ==="
 echo "Next steps:"
-echo "  1. Copy and fill in: cp $INSTALL_DIR/app_src/.env.example $INSTALL_DIR/.env"
-echo "  2. Secure it: chmod 600 $INSTALL_DIR/.env"
-echo "  3. Generate the Attack Surface signing key (ASM is disabled without it) and"
-echo "     the run-record hash key:"
-echo "       python3 -c 'import secrets; print(\"ASM_SIGNING_KEY=\"+secrets.token_urlsafe(48))' >> $INSTALL_DIR/.env"
-echo "       python3 -c 'import secrets; print(\"FE_HASH_KEY=\"+secrets.token_urlsafe(48))' >> $INSTALL_DIR/.env"
-echo "     (or run scripts/upgrade.sh, which generates both if they are missing)"
-echo "  4. Self-hosting publicly? Set the operator identity in .env (OPERATOR_NAME,"
+echo "  1. Fill in the secrets in $INSTALL_DIR/.env (API keys; each feature without"
+echo "     its key stays off or degrades and says so). ASM_SIGNING_KEY and FE_HASH_KEY"
+echo "     were generated for you."
+echo "  2. Self-hosting publicly? Set the operator identity in .env (OPERATOR_NAME,"
 echo "     OPERATOR_URL, OPERATOR_CONTACT_EMAIL, OPERATOR_PRIVACY_EMAIL, SITE_ORIGIN),"
 echo "     or the page names the upstream operator (OSINTPH). Set CONTACT_FORM_ACTION"
 echo "     too if you want a contact form; unset, none is rendered. See"
 echo "     \"Operator identity\" in docs/deploy-runbook.md."
-echo "  5. Restart: systemctl restart falconeye"
-echo ""
-echo "Health check:"
-# Read the hostname from the vhost that was just installed rather than
-# hardcoding the upstream operator's domain, which a self-hoster does not own
-# and cannot reach. Falls back to the local origin, which is also the right
-# answer before DNS is pointed at the box.
-SERVER_NAME=$(awk '$1 == "server_name" { sub(/;$/, "", $2); print $2; exit }' \
-    /etc/nginx/sites-available/falconeye 2>/dev/null || true)
-if [[ -n "${SERVER_NAME:-}" && "$SERVER_NAME" != "_" && "$SERVER_NAME" != "localhost" ]]; then
-    echo "  via $SERVER_NAME (from the installed vhost)"
-    curl -sk "https://${SERVER_NAME}/health" || curl -s http://127.0.0.1:8000/health
-else
-    echo "  via the local origin (no usable server_name in the vhost)"
-    curl -s http://127.0.0.1:8000/health
-fi
-# The page carries the version in three hand-edited places that /health does
-# not cover; say so now if one was missed, before a browser caches it.
-fe_check_page_version "$(fe_source_version)"
-# v3.39.0: no CONTACT_FORM_ACTION, no contact form. Say so if .env exists.
-fe_check_contact_form
-# v3.40.0: the Case File time-stamp dependencies, in each venv that exists.
-fe_check_case_file
+echo "  3. Replace the placeholder TLS certificate in $FE_SSL_DIR if one was created."
+echo "  4. Restart: systemctl restart $FE_SERVICE"

@@ -5,6 +5,106 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [3.40.1] - 2026-11-29
+
+Counterparty Check corrections from the 3.40.0 live test, a Case File XSS test
+that runs on Linux and on the server, and an install script that builds a
+complete FalconEye on a clean Ubuntu 24.04 with nothing done by hand but the
+secrets in `.env`.
+
+### What you must do on upgrade
+
+- **Usually nothing.** `sudo /opt/falconeye/app_src/scripts/upgrade.sh v3.40.1`
+  does every step below.
+- **If you run the upgrade as root from an account that does not own
+  `/opt/falconeye/app_src`** (logged in as root, or `sudo` from another admin
+  account), run this once first, because the 3.39.0 and 3.40.0 upgrade script
+  does the checkout before handing over to the new one:
+  `sudo git config --global --add safe.directory /opt/falconeye/app_src`.
+  From 3.40.1 on, the scripts handle this themselves. `sudo` from the owning
+  account (`ubuntu` by default) needs nothing.
+- **If you installed the Ransomware Watch collector units by hand** from
+  `docs/ransomware-watch-runbook.md` and then edited them, the shipped
+  `deploy/ransomware-collect.*` files replace yours when they differ. The shipped
+  files are the ones the runbook told you to write.
+
+### New packages
+
+- apt: `nginx`, `sqlite3`, `curl`, `openssl`, `ca-certificates` and `nodejs` join
+  `FE_SYSTEM_PACKAGES`. Most boxes already have the first five; `nodejs` (Node 18
+  on Ubuntu 24.04) only runs the Case File XSS test.
+- pip: `pytest==9.1.1` into the app venv, from the new `requirements-test.txt`.
+  It is not imported by the running app.
+- No runtime Python dependency is added, removed or upgraded.
+
+### Changed
+
+1. **Parking pages never count in the Counterparty archive tests.** Every
+   snapshot goes through Hunt's shared parking test. The title test compares the
+   earliest and latest snapshots that are not parking pages (no evidence with
+   fewer than two), and the 12-month gap is measured only between those two
+   captures. Parking pages are never read for identity strings. The live control
+   osintph.info was RE-REGISTERED in 3.40.0 because its first capture was a
+   Hostinger parking page; it is CONSISTENT now.
+2. **RE-REGISTERED says what was there before, and when.** The date rule is
+   unchanged, but the verdict now reads "registered again on <date>, <N> ago",
+   then whether the name showed only parking or for-sale pages, a different site
+   (with its title), untitled pages, or nothing readable. At most one extra
+   snapshot is fetched to decide, inside the existing Wayback spacing.
+3. **Legal names only from evidence that names the organisation.** Only from
+   schema.org Organization or LocalBusiness JSON-LD, or a copyright line that
+   shares a word with the domain's brand label or is corroborated on the site's
+   contact or about page (outside its footer). Never from credit lines ("Powered
+   by", "Theme by", "Designed by", "Developed by", "Built with", "Website by", and
+   Filipino forms such as "Ginawa ni"), never from page text such as "X Company".
+   A vendored deny list, `app/counterparty/data/credit_vendors.txt`, removes theme,
+   builder and host vendors (Qode Interactive, ThemeForest, Elementor, WordPress,
+   Wix, Squarespace, Hostinger, GoDaddy and more). 3.40.0 took "Qode Interactive"
+   from a theme footer as a legal name.
+4. **urlscan.io is not a Counterparty source, anywhere.** It was already absent
+   from the catalog, the tab, the privacy text and the cards; the docs now say
+   "not used", and a test fails if the source catalog lists a source the code
+   does not call, or the code calls one the catalog does not list.
+5. **The Case File XSS test runs on Linux and on the server.**
+   `tests/unit/test_casefile_dom_safety.py` now runs under Node (standard
+   library only, `tests/js/run_node.js`) and still under macOS JavaScriptCore.
+   It skips only with no engine at all, and both scripts warn when there is none.
+6. **Counterparty and Case File details.** The collision card says "N registered
+   and resolving". The Case File pivot graph places every node and its label so
+   none overlaps another, inside a margin, growing the graph when needed.
+7. **`scripts/provision.sh` is a complete one-script install.** On a clean Ubuntu
+   24.04 it installs the packages above, creates the service user when missing
+   and the `data/` and `private/` directories, checks out the newest release tag
+   (or `FE_INSTALL_REF`), builds the app venv with pytest and the MCP venv,
+   creates the database, creates `/opt/falconeye/.env` from `.env.example` when
+   none exists (with `FE_HASH_KEY` and `ASM_SIGNING_KEY` generated), installs the
+   service and every timer including the Ransomware Watch collector, the nginx
+   snippets, the vhost and a 30-day placeholder certificate when none exists, and
+   ends by checking `/health`, the page version, the Case File time-stamp
+   dependencies and the MCP server's 11 tools. `--test` runs the full suite
+   first. The runbook's "Install, step by step" follows it step for step, with an
+   inventory of what the live server relies on.
+8. **`scripts/upgrade.sh`** creates the MCP venv when a box has none, installs the
+   new packages and `requirements-test.txt`, installs the Ransomware Watch
+   collector units, lists the `.env.example` variables your `.env` does not set
+   (names only, never written), and marks the checkout as a safe git directory
+   for its own git commands.
+9. **`scripts/mcp_check.py`** fails unless the server lists the documented 11
+   tools, and the documentation count guard covers that number.
+10. **Ground-truth fixtures re-recorded** on 2026-11-29 with the archive, RDAP and
+    DNS answering for every domain, spaced two minutes apart. A test now fails on
+    any fixture recorded while one of them refused. A synthetic set covers a
+    parked first capture followed by the real site (not RE-REGISTERED) and a
+    different business before the registration (RE-REGISTERED with that
+    sentence).
+
+### Not changed, deliberately
+
+- Dependencies flagged by Dependabot (pyasn1 0.6.4, dnspython 2.6.1, lxml 5.2.1)
+  are left for a separate decision; reachability is in the release report.
+
+---
+
 ## [3.40.0] - 2026-11-29
 
 Two new tabs, Counterparty Check and Case File, a "Pin to case" control on every

@@ -80,7 +80,7 @@
     "license": "https://www.gnu.org/licenses/agpl-3.0.html",
     "author": { "@type": "Organization", "name": "{{OPERATOR_NAME}}", "url": "{{OPERATOR_URL}}" },
     "publisher": { "@type": "Organization", "name": "{{OPERATOR_NAME}}", "url": "{{OPERATOR_URL}}" },
-    "softwareVersion": "3.40.0",
+    "softwareVersion": "3.40.1",
     "featureList": [
       "Counterparty Check, is the organisation behind an email domain consistent with what it claims: registration, archive history, mail, website, identity strings and identity collisions, with a deterministic verdict",
       "Case File, pin results from every tab with SHA-256 hashes, RFC 3161 time-stamps, a pivot graph, and .fecase export verifiable offline with openssl",
@@ -156,7 +156,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
   <!-- topojson-client vendored locally (self-hosted, no CDN) for the Ransomware Watch world map -->
   <script src="/static/lib/topojson-client.min.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=3.40.0" />
+  <link rel="stylesheet" href="/static/style.css?v=3.40.1" />
 </head>
 <body class="bg-gray-950 text-gray-100 min-h-screen font-mono flex flex-col">
 
@@ -988,7 +988,8 @@
         <summary class="px-4 py-2 cursor-pointer text-gray-300">How to read a result</summary>
         <div class="px-4 pb-4 space-y-2">
           <p>The verdict is deterministic, from fixed rules, with no AI. It describes how consistent the public record is, never whether an organisation is honest. Every sentence links to the card it comes from.</p>
-          <p><strong class="text-gray-200">ESTABLISHED</strong>: registered at least 3 years and archived for at least 2. <strong class="text-gray-200">CONSISTENT</strong>: no warning sign. <strong class="text-gray-200">NEW</strong>: registered under 90 days ago. <strong class="text-gray-200">NEW, NO PRESENCE</strong>: under 180 days old with no live site and no archive captures. <strong class="text-gray-200">RE-REGISTERED</strong>: registered again more than 30 days after a website was first archived at the name, or the archived site's title changed completely across a gap of 12 months or more. <strong class="text-gray-200">IDENTITY CONFLICT</strong>: another domain publishes at least 2 of the same legal name, phone number, street address or licence number. <strong class="text-gray-200">INCONCLUSIVE</strong>: RDAP or DNS did not answer, or fewer than 3 of the 4 signal groups did.</p>
+          <p><strong class="text-gray-200">ESTABLISHED</strong>: registered at least 3 years and archived for at least 2. <strong class="text-gray-200">CONSISTENT</strong>: no warning sign. <strong class="text-gray-200">NEW</strong>: registered under 90 days ago. <strong class="text-gray-200">NEW, NO PRESENCE</strong>: under 180 days old with no live site and no archive captures. <strong class="text-gray-200">RE-REGISTERED</strong>: registered again more than 30 days after the name was first archived (the verdict says whether only parking pages or a different site were there before, and how long ago the current registration started), or the archived site's title changed completely across a gap of 12 months or more. Parking and for-sale pages are never compared. <strong class="text-gray-200">IDENTITY CONFLICT</strong>: another domain publishes at least 2 of the same legal name, phone number, street address or licence number. <strong class="text-gray-200">INCONCLUSIVE</strong>: RDAP or DNS did not answer, or fewer than 3 of the 4 signal groups did.</p>
+          <p>A legal name comes only from the site's schema.org data, or from a copyright line that matches the domain's name or the site's contact page. Credit lines ("Powered by", "Theme by", "Designed by") and theme or builder vendors such as Qode Interactive or WordPress are never taken as the organisation's name.</p>
           <p>Licence numbers are shown as the site publishes them. FalconEye does not check them with PCAB, SEC or DTI: none of those registries offers a documented public lookup that this release could use.</p>
           <p>A "Refresh" on any card runs the whole check again and counts against the daily limit.</p>
         </div>
@@ -2083,8 +2084,8 @@
 
   <script src="/static/lib/jspdf.umd.min.js"></script>
   <script src="/static/lib/jszip.min.js"></script>
-  <script src="/static/app.js?v=3.40.0"></script>
-  <script src="/static/casefile.js?v=3.40.0"></script>
-  <script src="/static/counterparty.js?v=3.40.0"></script>
+  <script src="/static/app.js?v=3.40.1"></script>
+  <script src="/static/casefile.js?v=3.40.1"></script>
+  <script src="/static/counterparty.js?v=3.40.1"></script>
 </body>
 </html>

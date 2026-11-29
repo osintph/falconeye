@@ -53,6 +53,15 @@ FE_LOG_DIR="${FE_LOG_DIR:-/var/log/falconeye}"
 FE_STATE_FILE="${FE_STATE_FILE:-$FE_INSTALL_DIR/data/.release_actions_applied}"
 FE_REPO_URL="${FE_REPO_URL:-https://github.com/osintph/falconeye.git}"
 
+# git refuses a repository owned by another user unless it is listed as a safe
+# directory, and it only waives that for the user who ran sudo. On the live box
+# the operator runs sudo as the checkout's owner, so it never showed; an operator
+# working as root directly, or through another admin account, got "detected
+# dubious ownership" at step 2 of the upgrade (found by the v3.40.1 VM tests).
+# This marks the checkout safe for the git commands these scripts run, through
+# git's environment configuration, without writing any git config file.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$FE_APP_SRC"
+
 # State locations, overridable the same way everything else is. The defaults are
 # what app/config.py, falconeye.service and nginx/falconeye.conf actually use.
 FE_TELEGRAM_SESSION="${FE_TELEGRAM_SESSION:-$FE_INSTALL_DIR/private/telegram.session}"
@@ -198,7 +207,7 @@ fe_pip_sync() {
     local changed=true
 
     if [[ "${FE_FORCE_DEPS:-false}" != "true" && -n "$from" && "$from" != "unknown" ]]; then
-        if git -C "$FE_APP_SRC" diff --quiet "$from" "$to" -- requirements.txt requirements-mcp.txt 2>/dev/null; then
+        if git -C "$FE_APP_SRC" diff --quiet "$from" "$to" -- requirements.txt requirements-mcp.txt requirements-test.txt 2>/dev/null; then
             changed=false
         fi
     fi
@@ -211,6 +220,11 @@ fe_pip_sync() {
     if [[ -x "$FE_VENV/bin/pip" ]]; then
         fe_say "installing into $FE_VENV"
         fe_run "$FE_VENV/bin/pip" install -r "$FE_APP_SRC/requirements.txt" --quiet
+        # The test runner (v3.40.1), so the suite can be run on the box itself,
+        # including the Case File XSS test. Not imported by the running app.
+        if [[ -f "$FE_APP_SRC/requirements-test.txt" ]]; then
+            fe_run "$FE_VENV/bin/pip" install -r "$FE_APP_SRC/requirements-test.txt" --quiet
+        fi
     else
         fe_warn "$FE_VENV/bin/pip not found, skipping the app venv"
     fi
@@ -318,11 +332,22 @@ fe_check_mcp() {
 #             images most VPS and AWS instances use.
 #   redis-server  the Route Map upload handshake and the Prospect/Image caches.
 #
+#   nginx     the reverse proxy the vhost and snippets are written for. Until
+#             v3.40.1 nothing installed it: every existing box had it from a
+#             manual step, and a clean box failed at "nginx -t".
+#   sqlite3   the database CLI the release actions and the runbook use.
+#   curl, openssl, ca-certificates
+#             the health checks, the provisioning placeholder certificate, and
+#             the offline .fecase verification commands (openssl ts).
+#   nodejs    runs tests/unit/test_casefile_dom_safety.py, the Case File and
+#             Counterparty XSS test, on the server (v3.40.1). Not used by the
+#             running app. On Ubuntu 24.04 this is Node 18 from the archive.
+#
 # The Route Map tab (v3.35.0) adds NO package: it never runs a traceroute, so
 # there is no traceroute or mtr binary to install and no raw-socket capability
 # to grant. Its traces come from a RIPE Atlas probe or from the user's own
 # machine.
-FE_SYSTEM_PACKAGES="${FE_SYSTEM_PACKAGES:-python3 python3-pip python3-venv git redis-server libzbar0 whois}"
+FE_SYSTEM_PACKAGES="${FE_SYSTEM_PACKAGES:-python3 python3-pip python3-venv git redis-server libzbar0 whois nginx sqlite3 curl openssl ca-certificates nodejs}"
 
 fe_install_system_packages() {
     fe_say "packages: $FE_SYSTEM_PACKAGES"
@@ -345,7 +370,130 @@ fe_check_binaries() {
         fe_warn "install them with: apt-get install -y$missing"
         return 1
     fi
+    # v3.40.1: the Case File XSS test needs a JavaScript engine. Without one it is
+    # skipped, so say so here rather than let a skip pass unnoticed.
+    if ! command -v node >/dev/null 2>&1 && ! command -v nodejs >/dev/null 2>&1; then
+        fe_warn "no JavaScript engine (node): tests/unit/test_casefile_dom_safety.py, the Case File XSS test, will be SKIPPED. Install it with: apt-get install -y nodejs"
+    fi
     fe_say "required binaries present"
+}
+
+# The service user (v3.40.1). FE_SERVICE_USER defaults to "ubuntu", which exists
+# on Ubuntu cloud images but not on every Ubuntu install. Create it as a system
+# user with no login shell when it is missing; never modify an existing user.
+fe_ensure_service_user() {
+    if id "$FE_SERVICE_USER" >/dev/null 2>&1; then
+        fe_say "service user $FE_SERVICE_USER exists"
+        return 0
+    fi
+    fe_run useradd --system --home-dir "$FE_INSTALL_DIR" --no-create-home \
+        --shell /usr/sbin/nologin "$FE_SERVICE_USER"
+    fe_ok "created system user $FE_SERVICE_USER"
+}
+
+# The directories the app and the scripts write to (v3.40.1). data holds the
+# databases and caches, private the Telegram session and operator files, both
+# readable by the service user only. backups is created by backup.sh (root only).
+fe_ensure_dirs() {
+    fe_run install -d -o "$FE_SERVICE_USER" -g "$FE_SERVICE_USER" -m 0755 "$FE_INSTALL_DIR"
+    fe_run install -d -o "$FE_SERVICE_USER" -g "$FE_SERVICE_USER" -m 0700 "$FE_INSTALL_DIR/data"
+    fe_run install -d -o "$FE_SERVICE_USER" -g "$FE_SERVICE_USER" -m 0700 "$FE_INSTALL_DIR/private"
+}
+
+# The MCP server venv (v3.40.1). It used to be a manual step in docs/mcp.md, so a
+# provisioned box had no MCP server and fe_check_mcp skipped. Created when
+# missing, with the app requirements plus requirements-mcp.txt in one pip run
+# (the same set fe_pip_sync installs). An existing venv is left to fe_pip_sync.
+fe_ensure_mcp_venv() {
+    if [[ -x "$FE_MCP_VENV/bin/python" ]]; then
+        fe_say "MCP venv present at $FE_MCP_VENV"
+        return 0
+    fi
+    fe_say "creating the MCP venv at $FE_MCP_VENV"
+    fe_run python3 -m venv "$FE_MCP_VENV"
+    fe_run "$FE_MCP_VENV/bin/pip" install --upgrade pip --quiet
+    if [[ "$DRY_RUN" == "true" ]]; then
+        fe_say "[dry-run] would install requirements.txt + requirements-mcp.txt into $FE_MCP_VENV"
+        return 0
+    fi
+    "$FE_MCP_VENV/bin/pip" install --quiet -r <(fe_mcp_requirements \
+        "$FE_APP_SRC/requirements.txt" "$FE_APP_SRC/requirements-mcp.txt")
+    fe_ok "MCP venv created"
+}
+
+# The Ransomware Watch collector (v3.40.1). Until now its service and timer were
+# installed by hand from docs/ransomware-watch-runbook.md, so a provisioned box
+# had a Ransomware Watch tab with no data. Copied only when changed, then the
+# timer is enabled. Same pattern as fe_install_sweep.
+fe_install_ransomware_collect() {
+    local changed=false src dest name pair
+    for pair in "ransomware-collect.service" "ransomware-collect.timer"; do
+        src="$FE_APP_SRC/deploy/$pair"; dest="/etc/systemd/system/$pair"; name="$pair"
+        if [[ ! -f "$src" ]]; then
+            fe_warn "deploy/$pair missing, skipping the ransomware collector"
+            return 0
+        fi
+        if [[ -f "$dest" ]] && cmp -s "$src" "$dest"; then
+            continue
+        fi
+        fe_run cp "$src" "$dest"
+        changed=true
+        fe_say "ransomware collector file updated: $name"
+    done
+    [[ "$changed" == "true" ]] && fe_run systemctl daemon-reload
+    fe_run systemctl enable --now ransomware-collect.timer
+    if [[ "$DRY_RUN" != "true" ]]; then
+        fe_ok "ransomware collector timer: $(systemctl is-enabled ransomware-collect.timer 2>/dev/null || echo unknown), $(systemctl is-active ransomware-collect.timer 2>/dev/null || echo unknown)"
+    fi
+}
+
+# A placeholder TLS certificate for a fresh install (provision.sh only, v3.40.1).
+# The vhost needs a certificate at $FE_SSL_DIR and "nginx -t" refuses to start
+# without one, so a clean box used to stop here. A self-signed certificate valid
+# for 30 days lets nginx start; replace it with a Cloudflare Origin CA or a
+# publicly trusted certificate before going live. Never overwrites a real one.
+fe_ensure_tls_placeholder() {
+    if [[ -f "$FE_SSL_DIR/origin.crt" && -f "$FE_SSL_DIR/origin.key" ]]; then
+        return 0
+    fi
+    fe_run install -d -m 0755 "$FE_SSL_DIR"
+    fe_run openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=falconeye-placeholder" \
+        -keyout "$FE_SSL_DIR/origin.key" -out "$FE_SSL_DIR/origin.crt" 2>/dev/null
+    fe_run chmod 600 "$FE_SSL_DIR/origin.key"
+    fe_warn "created a 30-day SELF-SIGNED placeholder certificate in $FE_SSL_DIR so nginx can start. Replace it before going live (see \"Deploying behind Cloudflare\" in docs/deploy-runbook.md)."
+}
+
+# A fresh install's .env (provision.sh only, v3.40.1). Every unit reads
+# /opt/falconeye/.env (EnvironmentFile=), so without one the service cannot
+# start. Copied from .env.example when, and only when, no .env exists: its
+# values are the documented defaults and its secret lines are empty. An existing
+# .env is never touched.
+fe_ensure_env_file() {
+    if [[ -f "$FE_ENV_FILE" ]]; then
+        fe_say "$FE_ENV_FILE exists, left as it is"
+        return 0
+    fi
+    fe_run install -m 0600 -o "$FE_SERVICE_USER" -g "$FE_SERVICE_USER" "$FE_APP_SRC/.env.example" "$FE_ENV_FILE"
+    fe_warn "created $FE_ENV_FILE from .env.example. Fill in the API keys and the operator identity, then: systemctl restart $FE_SERVICE"
+}
+
+# Variables documented in .env.example that this box's .env does not set
+# (v3.40.1). Reported, never written: each has a default in app/config.py, and
+# the operator decides. Only variable NAMES are compared; no value is read out.
+fe_report_missing_env() {
+    if [[ ! -f "$FE_ENV_FILE" ]]; then
+        return 0
+    fi
+    local missing=() var
+    while IFS= read -r var; do
+        grep -q "^${var}=" "$FE_ENV_FILE" 2>/dev/null || missing+=("$var")
+    done < <(sed -n 's/^#\{0,1\} \{0,1\}\([A-Z][A-Z0-9_]*\)=.*/\1/p' "$FE_APP_SRC/.env.example" | sort -u)
+    if (( ${#missing[@]} )); then
+        fe_say "${#missing[@]} variables in .env.example are not set in $FE_ENV_FILE; their defaults apply:"
+        printf '      %s\n' "${missing[@]}" | fmt -w 100
+    else
+        fe_ok "every variable in .env.example is set in $FE_ENV_FILE"
+    fi
 }
 
 # ------------------------------------------------------------ the log dir -----

@@ -139,6 +139,9 @@ fe_step "3/9 System packages and Python dependencies"
 # step whose absence meant a new apt package only ever reached fresh installs.
 fe_install_system_packages
 fe_check_binaries || true
+# v3.40.1: an install that never had the MCP venv gets one, fully installed, so
+# step 9 checks a real server instead of skipping.
+fe_ensure_mcp_venv
 fe_pip_sync "$PREVIOUS_REF" "$TARGET"
 
 # ---- 4. systemd unit -----------------------------------------------------------
@@ -149,6 +152,8 @@ fe_install_unit
 fe_install_asm_timer
 # The Phishing Hunt NRD feed timer, installed unless HUNT_NRD_ENABLED=false.
 fe_install_nrd
+# The Ransomware Watch collector timer (v3.40.1; installed by hand before).
+fe_install_ransomware_collect
 
 # ---- 5. nginx ------------------------------------------------------------------
 fe_step "5/9 nginx snippets and conf.d"
@@ -184,6 +189,8 @@ fe_step "8/9 Health check"
 fe_health_check "$TARGET_VERSION" "$PREVIOUS_REF"
 fe_check_page_version "$TARGET_VERSION"
 fe_preflight_env
+# v3.40.1: .env.example variables this .env does not set (names only, never written).
+fe_report_missing_env
 fe_check_memory
 fe_check_contact_form
 # v3.40.0: the Case File time-stamp builds and verifies tokens on the server.

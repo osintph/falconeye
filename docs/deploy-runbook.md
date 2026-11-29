@@ -91,7 +91,8 @@ and `libz`, all of which are on any Ubuntu. So the full list is short:
 sudo apt-get install -y --no-install-recommends \
     python3 python3-pip python3-venv \
     git redis-server \
-    libzbar0 whois
+    libzbar0 whois \
+    nginx sqlite3 curl openssl ca-certificates nodejs
 ```
 
 | Package | Needed by | Failure if missing |
@@ -101,6 +102,10 @@ sudo apt-get install -y --no-install-recommends \
 | `redis-server` | Company tab (`app/prospect/`) response cache, Route Map job handoff | Company cache disabled; Route Map Atlas and upload paths report themselves unavailable (paste still works) |
 | `libzbar0` | `pyzbar`, QR Code tab | **`ImportError: Unable to find zbar shared library`, and the whole app fails to import** |
 | `whois` | `app/routers/domain_intel.py`, `app/utils/domain_age.py` | silent: the whois fallback returns nothing |
+| `nginx` | the vhost and snippets in `nginx/` | no web server; until v3.40.1 no script installed it and a clean box failed at `nginx -t` |
+| `sqlite3` | the release actions and the verification commands in this runbook | release actions that use the CLI fail |
+| `curl`, `openssl`, `ca-certificates` | the health checks, the provisioning placeholder certificate, offline `.fecase` verification (`openssl ts`) | the scripts cannot verify the install |
+| `nodejs` | `tests/unit/test_casefile_dom_safety.py` (the Case File XSS test) on the server, v3.40.1; not used by the running app | the XSS test is skipped and both scripts print a warning |
 
 Two traps in that table.
 
@@ -122,9 +127,6 @@ instances boot from, which is exactly where this bites.
 
 Optional, not required by the service:
 
-- `sqlite3` for the CLI used by the verification commands throughout this
-  runbook. The app itself uses Python's built-in `sqlite3` module and needs no
-  package.
 - `build-essential` and `python3-dev` only if pip has to build a wheel from
   source, which happens on architectures without prebuilt wheels. On amd64 and
   arm64 every pinned dependency ships one, so these are not installed by
@@ -145,6 +147,106 @@ cd /opt/falconeye/app_src && /opt/falconeye/venv/bin/python -c "import app.main"
 
 Clean output and exit 0 means every native dependency resolved. An `ImportError`
 naming a shared library means a missing apt package, not a missing Python one.
+
+## Install, step by step (`scripts/provision.sh`, v3.40.1)
+
+One command on a clean Ubuntu 24.04, as root. The only thing left afterwards is
+filling in the secrets in `/opt/falconeye/.env`.
+
+```bash
+git clone https://github.com/osintph/falconeye.git /tmp/falconeye
+sudo bash /tmp/falconeye/scripts/provision.sh            # add --test to run the suite first
+```
+
+Each step below is the script's own step, in order, with the function it calls
+from `scripts/lib/common.sh`. Doing it by hand means doing exactly these.
+
+1. **System packages.** `fe_install_system_packages` installs `FE_SYSTEM_PACKAGES`
+   (the table above). `fe_check_binaries` confirms `whois`, and warns when no
+   JavaScript engine is present, because the XSS test would then be skipped.
+2. **Service user and directories.** `fe_ensure_service_user` creates
+   `FE_SERVICE_USER` (default `ubuntu`) as a system user with no login shell
+   when it does not exist, and never modifies an existing one. `fe_ensure_dirs`
+   creates `/opt/falconeye` (0755), `data/` and `private/` (0700), owned by that
+   user. `fe_ensure_log_dir` creates `/var/log/falconeye`.
+3. **Source code.** Clones `FE_REPO_URL` to `/opt/falconeye/app_src` and checks
+   out `FE_INSTALL_REF`, or the newest `v*` tag when it is not set. A box never
+   runs whatever the default branch happens to hold.
+4. **App venv.** `/opt/falconeye/venv`, then `fe_pip_sync`: `requirements.txt`
+   and `requirements-test.txt` (pytest). This vendors nothing: the static
+   libraries (jsPDF, topojson-client, JSZip 3.10.1 under `app/static/lib/`) and
+   the FreeTSA certificates (`app/case/data/`) arrive with the checkout.
+5. **MCP venv.** `fe_ensure_mcp_venv` creates `/opt/falconeye/mcp-venv` with
+   `requirements.txt` plus `requirements-mcp.txt` in one pip run (see
+   `docs/mcp.md` for why it is separate).
+6. **Database and keys.** `fe_db_init` creates `data/falconeye.db`;
+   `fe_baseline_release_actions` marks every release action as already applied.
+   `fe_ensure_env_file` copies `.env.example` to `/opt/falconeye/.env` (0600)
+   only when no `.env` exists. `fe_preflight_env` and `fe_report_missing_env`
+   report, `fe_check_memory` warns under 2 GB, and `fe_ensure_hash_key` and
+   `fe_ensure_asm_signing_key` generate `FE_HASH_KEY` and `ASM_SIGNING_KEY` into
+   `.env` when they are missing (no other variable is ever written). With
+   `--test`, the full suite runs here, and any failure stops the install.
+7. **Smoke test.** `python -c "import app.main"`, so a missing native library
+   fails here instead of in a gunicorn restart loop.
+8. **systemd.** `fe_install_unit`, `fe_enable_service`, `fe_restart_service`, then
+   the timers: `fe_install_asm_timer` (only with `ASM_MONITORING_ENABLED=true`),
+   `fe_install_nrd`, `fe_install_ransomware_collect` (v3.40.1; it was a manual
+   step), `fe_install_sweep`, and `fe_install_logrotate` and
+   `fe_install_journald`.
+9. **nginx.** `fe_install_nginx_snippets` (the Cloudflare origin allow list and
+   the security headers, before the vhost that includes them);
+   `fe_ensure_tls_placeholder` creates a 30-day self-signed certificate in
+   `/etc/ssl/falconeye` only when no certificate is there; the vhost is copied
+   only when `/etc/nginx/sites-available/falconeye` does not exist; then
+   `nginx -t` and a reload. `conf.d/goaccess-logformat.conf` is not installed:
+   it is for operator log tooling behind Cloudflare.
+10. **Checks.** `fe_health_check` (`/health` reports the checked-out version),
+    `fe_check_page_version` (the page carries it in every asset query string),
+    `fe_check_contact_form`, `fe_check_case_file` (both venvs can build and
+    verify RFC 3161 tokens) and `fe_check_mcp` (the MCP server starts over stdio
+    and lists all 11 tools, `scripts/mcp_check.py`).
+
+`scripts/upgrade.sh` runs the same functions where they apply to an existing box
+(its own sequence is the appendix at the end of this runbook): it never creates `.env`, never writes a
+variable other than the two keys, never replaces the vhost or a certificate, and
+copies the unit, the timers and the snippets only when they changed.
+
+### What the live server relies on, and who installs it (v3.40.1 audit)
+
+| Item | Needed by | `provision.sh` installs it | Fixed in v3.40.1 |
+|---|---|---|---|
+| python3, python3-pip, python3-venv, git | venvs, checkout | yes | no (already) |
+| redis-server | Company and Image caches, Route Map handoff | yes | no (already) |
+| libzbar0 (libzbar0t64 on 24.04) | QR tab, app import | yes | no (already) |
+| whois | Domain Intel, domain age | yes | no (already) |
+| nginx | the web server | yes | yes (was never installed by a script) |
+| sqlite3, curl, openssl, ca-certificates | release actions, checks, certificates, `.fecase` verification | yes | yes |
+| nodejs | the Case File XSS test on the server | yes | yes |
+| App venv packages (`requirements.txt`) | the app | yes | no (already) |
+| pytest (`requirements-test.txt`) | the test suite on the box | yes | yes (was installed by hand on the live box) |
+| The MCP venv and its packages | the MCP server | yes | yes (was a manual step) |
+| Service user | every unit (`User=ubuntu`) | yes, created when missing | yes |
+| `/opt/falconeye`, `data/`, `private/` | databases, Telegram session, operator files | yes | yes (`private/` was manual) |
+| `/var/log/falconeye` | gunicorn logs | yes | no (already) |
+| `/opt/falconeye/backups` | `upgrade.sh` and `backup.sh` | created by those scripts (root, 0700) | no |
+| `falconeye.service` | the app | yes | no (already) |
+| `falconeye-nrd` timer, `falconeye-sweep` timer | NRD feed, retention sweep | yes | no (already) |
+| `falconeye-asm-monitor` timer | ASM monitoring (off by default) | yes, only when enabled | no |
+| `ransomware-collect` service and timer | Ransomware Watch data | yes | yes (was installed by hand) |
+| journald retention drop-in, logrotate file | log retention | yes | no (already) |
+| nginx snippets: Cloudflare origin allow list, security headers | the vhost | yes | no (already) |
+| nginx vhost | the site | yes, only when absent | no |
+| TLS certificate in `/etc/ssl/falconeye` | nginx | a placeholder, only when absent | yes (nginx could not start without one) |
+| Vendored static libraries (jsPDF, topojson-client, JSZip) | the frontend | yes (in the checkout) | no |
+| FreeTSA certificates (`app/case/data/`) | Case File time-stamps | yes (in the checkout), checked by `fe_check_case_file` | no |
+| Database and migrations | the app | yes (`fe_db_init`, release actions) | no |
+| `.env` | every unit | yes, from `.env.example` when absent | yes (the service could not start without one) |
+| Every `.env.example` variable | the app | listed by `fe_report_missing_env`; defaults in `app/config.py` | yes (report) |
+| `conf.d/goaccess-logformat.conf`, the `goaccess_cf` access_log token in the live vhost | operator log tooling | **no, deliberately** | operator-only, stays out of the repo |
+| `/opt/falconeye/ops` (daily report, firewall refresh), goaccess, its cron jobs, `/usr/local/bin/refresh-cf-cidr.sh` | operator tooling | **no, deliberately** | operator-only; `refresh-cf-cidr.sh` writes `/etc/nginx/cloudflare-cidrs.conf`, which no FalconEye nginx file includes |
+| The `falconeye` system user on the live box | nothing: every unit runs as `ubuntu` | no | left alone, unused |
+| Host security agents, SSH and firewall configuration | the host | **no, deliberately** | outside FalconEye |
 
 ## Ownership invariant (root cause of past deploy friction, normalized 2026-07-25)
 
@@ -1698,9 +1800,15 @@ file changed and the copy to `/etc/systemd/system` was skipped.
    HTTPS because the repo is public; only push needs credentials. The older
    `rsync -a --relative … --rsync-path="sudo rsync"` recipe plus a mandatory
    `sudo chown -R ubuntu:ubuntu` remains the fallback if ownership ever drifts.
-4. **Dependencies.** Prove whether anything changed rather than guessing:
-   `git diff <prev-tag> <new-tag> -- requirements.txt` (empty means no change).
-   If it changed: `sudo /opt/falconeye/venv/bin/pip install -r requirements.txt`.
+4. **Dependencies.** First the system packages (`FE_SYSTEM_PACKAGES`, which since
+   v3.40.1 includes nginx, sqlite3, curl, openssl, ca-certificates and nodejs).
+   Then, on a box with no `/opt/falconeye/mcp-venv`, create it with
+   `requirements.txt` plus `requirements-mcp.txt` (v3.40.1, `fe_ensure_mcp_venv`).
+   Then prove whether a requirements file changed rather than guessing:
+   `git diff <prev-tag> <new-tag> -- requirements.txt requirements-mcp.txt requirements-test.txt`
+   (empty means no change). If it changed:
+   `sudo /opt/falconeye/venv/bin/pip install -r requirements.txt -r requirements-test.txt`,
+   and the MCP venv as in `docs/mcp.md`.
    Beware naive `pip list` diffs: extras (`qrcode[pil]`, `uvicorn[standard]`,
    `redis[asyncio]`) look "missing" because pip lists the base name.
 5. **Unit file.** `git diff <prev-tag> <new-tag> -- falconeye.service` (empty
@@ -1713,7 +1821,10 @@ file changed and the copy to `/etc/systemd/system` was skipped.
    Without it, a host that never ran `scripts/provision.sh`, or lost the
    directory, crash-loops with `PermissionError` on
    `/var/log/falconeye/error.log` and serves nothing. See "Log directory" below.
-6. **System files and keys (v3.39.0).** `deploy/falconeye-sweep.service` and
+6. **System files and keys (v3.39.0; the ransomware collector since v3.40.1).**
+   `deploy/ransomware-collect.service` and `.timer` the same way as the sweep
+   below, only when they changed, then
+   `systemctl enable --now ransomware-collect.timer`. `deploy/falconeye-sweep.service` and
    `.timer` to `/etc/systemd/system/` (then `daemon-reload` and
    `systemctl enable --now falconeye-sweep.timer`), `deploy/logrotate/falconeye`
    to `/etc/logrotate.d/falconeye`, and `deploy/journald/falconeye-retention.conf`
@@ -1732,8 +1843,13 @@ file changed and the copy to `/etc/systemd/system` was skipped.
     - v3.39.0: `systemctl is-active falconeye-sweep.timer` → `active`;
       `sudo logrotate -d /etc/logrotate.d/falconeye`;
       `cat /etc/systemd/journald.conf.d/falconeye-retention.conf`.
-    - Origin page: `curl -s http://127.0.0.1:8000/ | grep -E 'app.js\?v=|style.css\?v=|softwareVersion'`
-      → all three carry the new version (`fe_check_page_version` does this).
+    - Origin page: `curl -s http://127.0.0.1:8000/ | grep -E 'app.js\?v=|style.css\?v=|casefile.js\?v=|counterparty.js\?v=|softwareVersion'`
+      → all carry the new version (`fe_check_page_version` does this).
+    - v3.40.0: both venvs can build and verify Case File time-stamps
+      (`fe_check_case_file`), and the MCP server lists all 11 tools (`fe_check_mcp`).
+    - v3.40.1: the `.env.example` variables this `.env` does not set are listed
+      (`fe_report_missing_env`, names only, nothing written), and
+      `systemctl is-active ransomware-collect.timer` → `active`.
     - Public edge: `curl -s https://falconeye.osintph.info/ | grep 'app.js?v='`.
     - New self-creating tables landed:
       `sudo sqlite3 /opt/falconeye/data/falconeye.db "SELECT name FROM sqlite_master WHERE name LIKE '<prefix>_%';"`.

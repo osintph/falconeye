@@ -6,7 +6,7 @@ FalconEye has had DOM-XSS before. Two layers:
    outerHTML, never call insertAdjacentHTML, document.write, eval or new
    Function. Every node is built by feEl(), which refuses on* attributes and
    non-http links.
-2. Dynamic, where macOS JavaScriptCore (jsc) is available: the real casefile.js,
+2. Dynamic, under Node (Linux, the server) or macOS JavaScriptCore: the real casefile.js,
    counterparty.js and vendored JSZip run against a fake DOM that throws on any
    innerHTML write. A malicious .fecase with script tags and HTML in every string
    field is imported and rendered; a tampered pin must show the mismatch badge,
@@ -92,19 +92,33 @@ def _archive(path: pathlib.Path, *, tamper: str = "", missing: str = "", extra_f
     return path
 
 
-@pytest.mark.skipif(not pathlib.Path(JSC).exists() and not shutil.which("jsc"),
-                    reason="JavaScriptCore (jsc) is not available on this machine")
+def js_engine():
+    """Node first (apt "nodejs" on Ubuntu, installed by both scripts since
+    v3.40.1, so this runs on Linux and on the server), then macOS jsc. Returns
+    the command prefix that runs the harness, or None when neither exists."""
+    harness = str(REPO / "tests/js/casefile_harness.js")
+    node = shutil.which("node") or shutil.which("nodejs")
+    if node:
+        return [node, str(REPO / "tests/js/run_node.js"), harness]
+    jsc = JSC if pathlib.Path(JSC).exists() else shutil.which("jsc")
+    if jsc:
+        return [jsc, harness, "--"]
+    return None
+
+
+@pytest.mark.skipif(js_engine() is None,
+                    reason="no JavaScript engine (node or jsc); scripts/upgrade.sh warns about this")
 def test_hostile_case_files_and_data_stay_inert(tmp_path):
     mal = _archive(tmp_path / "mal.fecase", tamper="P2", missing="P3")
     tam = _archive(tmp_path / "tam.fecase", tamper="P1", pins=("P1",))
     unk = _archive(tmp_path / "unk.fecase", extra_file="evil.html", pins=("P1",))
     bad = _archive(tmp_path / "bad.fecase", case_extra={"onload": X}, pins=("P1",))
-    jsc = JSC if pathlib.Path(JSC).exists() else shutil.which("jsc")
-    out = subprocess.run([jsc, str(REPO / "tests/js/casefile_harness.js"), "--", str(REPO), str(mal),
-                          str(tam), str(unk), str(bad)], capture_output=True, text=True, timeout=120)
+    out = subprocess.run(js_engine() + [str(REPO), str(mal), str(tam), str(unk), str(bad)],
+                         capture_output=True, text=True, timeout=120)
     line = next((ln for ln in out.stdout.splitlines() if ln.startswith("RESULTS ")), None)
     assert line, f"harness printed no results.\nstdout: {out.stdout[-2000:]}\nstderr: {out.stderr[-2000:]}"
     results = json.loads(line[len("RESULTS "):])
     failed = [r for r in results if not r["ok"]]
-    assert len(results) >= 24, [r["name"] for r in results]
+    assert len(results) >= 26, [r["name"] for r in results]
+    print(next(r["name"] for r in results if r["name"].startswith("engine: ")))
     assert not failed, json.dumps(failed, indent=2)

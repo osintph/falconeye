@@ -158,6 +158,8 @@ MCP_COUNT_SURFACES = {
     # place the page states the count is a surface.
     "index.html JSON-LD": (INDEX, r"MCP server: ({n}) of the tabs exposed as tools"),
     "docs/mcp.md tab ratio": (MCP_DOC, r"So ({n}) of the \d+ investigative tabs have a tool"),
+    # v3.40.1: the upgrade's MCP check fails unless the server lists this many.
+    "scripts/mcp_check.py": (REPO / "scripts" / "mcp_check.py", r"DOCUMENTED_TOOL_COUNT = ({n})\b"),
 }
 
 

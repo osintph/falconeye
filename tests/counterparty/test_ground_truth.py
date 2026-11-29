@@ -149,3 +149,46 @@ def test_two_identifiers_in_common_is_a_collision():
     r = asyncio.run(check(a, FixtureSources(tape), now=datetime(2026, 11, 29, tzinfo=timezone.utc)))
     assert r["verdict"] == V.CONFLICT
     assert r["cards"]["collision"]["collisions"][0]["domain"] == b
+
+
+# ---------- v3.40.1 ----------
+
+FIXTURES = ["horsies.net", "topnotchconstructionph.com", "topnotchconstruction.net",
+            "get-turn.com", "audiencevista.com", "osintph.info"]
+
+
+@pytest.mark.parametrize("domain", FIXTURES)
+def test_fixture_was_recorded_with_its_sources_answering(domain):
+    """A fixture recorded while a source was refused is not valid evidence. The
+    archive, RDAP and DNS must all have answered in every recorded tape. (A site's
+    own website not answering is a property of the site, not a refused source.)"""
+    tape = load_fixture(domain)["tape"]
+    failed = [k for k, v in tape.items()
+              if k.split("|")[0] in ("cdx_summary", "cdx_listing", "snapshot", "rdap", "dns")
+              and isinstance(v, dict) and not v.get("ok")]
+    assert not failed, failed
+
+
+def test_osintph_info_parked_first_snapshot_is_not_a_break():
+    r, _, _ = replay("osintph.info")
+    assert r["verdict"] not in (V.NEW, V.REREGISTERED, V.CONFLICT)
+    snaps = r["cards"]["archive"]["snapshots"]
+    assert any(s["parked"] for s in snaps), "the 2025-07 Hostinger parking capture is in the fixture"
+    assert r["cards"]["archive"]["title_test"]["evidence"] != "break"
+
+
+@pytest.mark.parametrize("domain", ["topnotchconstructionph.com", "topnotchconstruction.net", "audiencevista.com"])
+def test_reregistered_fixtures_say_what_was_there_before_and_when(domain):
+    r, _, _ = replay(domain)
+    assert r["verdict"] == V.REREGISTERED
+    texts = [s["text"] for s in r["sentences"]]
+    assert any(t.startswith("The domain was registered again on ") and " ago." in t for t in texts)
+    assert any(t.startswith("Before that date ") for t in texts)
+
+
+def test_topnotch_net_archived_qode_footer_is_not_a_legal_name():
+    """v3.40.0 read "Qode Interactive" (a theme vendor's footer in the 2023
+    snapshot) as a legal name of topnotchconstruction.net."""
+    r, _, _ = replay("topnotchconstruction.net")
+    names = [i["value"] for i in r["cards"]["identity"]["items"] if i["type"] == "legal_name"]
+    assert names and "Qode Interactive" not in names

@@ -141,13 +141,20 @@ def test_provision_creates_the_log_directory_for_the_service_user():
 
 
 def test_the_manual_install_creates_the_log_directory():
-    """The README path that produced the report: copy the unit, enable, crash."""
-    text = README.read_text(encoding="utf-8")
-    install = text[text.index("# 6. Install systemd unit"):]
-    install = install[:install.index("# 7.")]
-    assert "/var/log/falconeye" in install, (
-        "the manual install does not create the log directory; a fresh host "
-        "following the README crash-loops on first start"
+    """The README path that produced the report: copy the unit, enable, crash.
+
+    Since v3.40.1 the README's manual install points to "Install, step by step"
+    in the runbook, which follows provision.sh step for step; the log directory
+    must be created there, before the unit's step."""
+    readme = README.read_text(encoding="utf-8")
+    manual = readme[readme.index("### Manual install"):readme.index("### Upgrading")]
+    assert "Install, step by step" in " ".join(manual.split()), "the README manual install no longer points to the runbook steps"
+    text = RUNBOOK.read_text(encoding="utf-8")
+    steps = text[text.index("## Install, step by step"):]
+    steps = steps[:steps.index("### What the live server relies on")]
+    assert "/var/log/falconeye" in steps[:steps.index("**systemd.**")], (
+        "the manual install does not create the log directory before the unit; a "
+        "fresh host following it crash-loops on first start"
     )
 
 

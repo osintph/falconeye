@@ -1,12 +1,14 @@
-// jsc harness for app/static/casefile.js and counterparty.js. Run by
-// tests/unit/test_casefile_dom_safety.py with macOS JavaScriptCore (jsc).
+// Harness for app/static/casefile.js and counterparty.js. Run by
+// tests/unit/test_casefile_dom_safety.py under Node (tests/js/run_node.js, the
+// engine on Linux and on the server) or macOS JavaScriptCore (jsc).
 // A fake DOM records every element and attribute created and THROWS if any
 // code sets innerHTML or outerHTML or calls insertAdjacentHTML.
 // Args: <repo root> <malicious.fecase> <tampered.fecase> <unknown-file.fecase> <bad-schema.fecase>
 // No em dashes in this file.
 'use strict';
 
-const ARGS = arguments;
+const ARGS = (typeof scriptArgs !== 'undefined') ? scriptArgs : arguments;
+const ENGINE = (typeof FE_JS_ENGINE !== 'undefined') ? FE_JS_ENGINE : 'jsc';
 const ROOT = ARGS[0];
 const RESULTS = [];
 function result(name, ok, detail) { RESULTS.push({ name, ok: !!ok, detail: detail == null ? '' : String(detail).slice(0, 400) }); }
@@ -109,6 +111,22 @@ function auditTree(name, root, payloadMarker) {
   const mock = fePlacePopover({ x: 380, y: 240, r: 11 }, { x: 392, y: 232, w: 118, h: 14 }, pop, { w: W, h: H });
   result('popover for the mockup position (horsies-billing.com) is clear of the label', !(mock.x + 230 > 380 - 11 && mock.x < 510 && mock.y + 120 > 229 && mock.y < 251), JSON.stringify(mock));
 
+  // Item 5 (v3.40.1): the graph layout never lets a node or its label overlap
+  // another, even when the force layout piles everything onto the bottom row.
+  let worst = 0;
+  for (let trial = 0; trial < 20; trial++) {
+    const nodes = [];
+    for (let i = 0; i < 40; i++) nodes.push({ x: 20 + ((i * 97 + trial * 13) % 600), y: 360, r: 5 + (i % 4) * 2, label: i < 24 ? 'node-' + i + '.example.com' : '' });
+    const H2 = feLayoutNoOverlap(nodes, 640, 380);
+    const boxes = nodes.map(feNodeBox);
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i];
+      if (b.x1 < 0 || b.x2 > 640 || b.y1 < 0 || b.y2 > H2) worst += 1;
+      for (let j = i + 1; j < boxes.length; j++) if (feBoxesOverlap(b, boxes[j])) worst += 1;
+    }
+  }
+  result('graph nodes and labels never overlap or leave the graph', worst === 0, worst + ' overlaps in 20 piled-up layouts');
+
   // Field-level diff.
   const diff = feDiff({ dns: { A: ['50.63.8.14'] }, cache_hit: true }, { dns: { A: ['50.63.8.21'] }, cache_hit: false });
   result('diff names the changed field', diff.length === 1 && feDiffText(diff[0]) === 'dns.A changed from 50.63.8.14 to 50.63.8.21', JSON.stringify(diff));
@@ -154,5 +172,6 @@ function auditTree(name, root, payloadMarker) {
   const dkim = []; walk(cpHost, n => { if (n.nodeType === 3 && /DKIM may still be in use with another selector/.test(n.data)) dkim.push(1); });
   result('DKIM wording', dkim.length === 1);
 
+  result('engine: ' + ENGINE, true);
   print('RESULTS ' + JSON.stringify(RESULTS));
 })().catch(e => print('RESULTS ' + JSON.stringify(RESULTS.concat([{ name: 'harness crashed', ok: false, detail: String(e && e.stack || e) }]))));

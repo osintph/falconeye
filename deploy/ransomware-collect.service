@@ -1,0 +1,13 @@
+[Unit]
+Description=FalconEye Ransomware Watch collector
+After=network.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/falconeye/app_src
+EnvironmentFile=/opt/falconeye/.env
+Environment=RANSOMWARE_DB=/opt/falconeye/data/ransomware.db
+Environment=RANSOMWARE_WATCHLIST_PATH=/opt/falconeye/private/ransomware_watchlist.txt
+ExecStart=/opt/falconeye/venv/bin/python -m app.collectors.ransomware_collect

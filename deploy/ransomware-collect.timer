@@ -1,0 +1,12 @@
+[Unit]
+Description=Run the FalconEye Ransomware Watch collector every 30 minutes
+
+[Timer]
+OnBootSec=2min
+OnActiveSec=2min
+OnUnitActiveSec=30min
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

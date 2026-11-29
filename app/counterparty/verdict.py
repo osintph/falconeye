@@ -10,6 +10,7 @@ Precedence, first match wins:
     IDENTITY CONFLICT  at least one collision (COLLISION_MIN_MATCHES identifiers)
     RE-REGISTERED      creation date well after the first archive capture, or the
                        site's title changed completely across a long capture gap
+                       (parking pages are never compared, v3.40.1)
     NEW, NO PRESENCE   young, no live non-parked site and no archive captures
     NEW                young
     ESTABLISHED        old registration and old archive history
@@ -121,6 +122,16 @@ def title_test(earliest: dict | None, latest: dict | None, gap_months: int,
                       f"under {REREG_GAP_MONTHS}"}
 
 
+def _ago(days: int) -> str:
+    """How long ago, the way a person says it: days, then months, then years."""
+    if days < 60:
+        return f"{days} day{'s' if days != 1 else ''} ago"
+    months = int(days // 30.44)
+    if months < 24:
+        return f"{months} months ago"
+    return f"{days // 365} years ago"
+
+
 def _years(days: int) -> str:
     y = days // 365
     if y >= 1:
@@ -133,7 +144,8 @@ def decide(sig: dict, now: datetime) -> dict:
 
     *sig* keys: domain, groups {name: bool answered}, rdap_ok, dns_ok,
     created (ISO), events (list), first_capture (YYYYMMDD...), capture_months,
-    longest_gap {months, from, to}, title_test, live_site (bool, a non-parked
+    longest_gap {months, from, to}, title_test, prereg ({kind: parked|different|
+    unreadable, title}, for the date rule), live_site (bool, a non-parked
     site answered), parked (bool), collisions (list), mail_provider, tenant_id.
     Returns {verdict, sentences: [{text, card}], groups_answered, rules}.
     """
@@ -179,15 +191,29 @@ def decide(sig: dict, now: datetime) -> dict:
             "one the organisation uses, through a channel you already trust.", "identity")
         verdict = CONFLICT
     elif rereg_date or tt.get("evidence") == "break":
+        ago = _ago(age_days) if age_days is not None else "date unknown"
         if rereg_date:
-            say(f"The domain was registered again on {created.date().isoformat()}. A website "
-                f"existed at this name before that date, possibly under a different owner.",
+            say(f"The domain was registered again on {created.date().isoformat()}, {ago}. The first "
+                f"archive capture at this name is {first.date().isoformat()}.", "registration")
+            pre = sig.get("prereg") or {}
+            if pre.get("kind") == "parked":
+                say("Before that date the name showed only parking or for-sale pages.", "archive")
+            elif pre.get("kind") == "different":
+                say(f"Before that date a different site was published at this name "
+                    f"(title: {pre.get('title')}).", "archive")
+            elif pre.get("kind") == "untitled":
+                say("Before that date the archive holds pages at this name that are not parking "
+                    "pages but carry no title.", "archive")
+            else:
+                say("Before that date the archive holds captures at this name, but none could be "
+                    "read.", "archive")
+        elif created:
+            say(f"The current registration dates from {created.date().isoformat()}, {ago}.",
                 "registration")
-            say(f"The first archive capture is {first.date().isoformat()}.", "archive")
         if tt.get("evidence") == "break":
-            say(f"The earliest and latest archived titles share no words beyond the domain name, "
-                f"across a capture gap of {sig.get('longest_gap', {}).get('months', 0)} months.",
-                "archive")
+            gap = (tt.get("gap") or {}).get("months", sig.get("longest_gap", {}).get("months", 0))
+            say(f"The earliest and latest archived site titles share no words beyond the domain "
+                f"name, across a capture gap of {gap} months (parking pages not counted).", "archive")
         verdict = REREGISTERED
     elif age_days is not None and age_days < NEW_NO_PRESENCE_DAYS and no_presence:
         say(f"Registered on {created.date().isoformat()}, {_years(age_days)} ago.", "registration")

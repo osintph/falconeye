@@ -101,7 +101,12 @@ apply.
 runs `gunicorn --worker-class uvicorn.workers.UvicornWorker` and the whole
 client-IP trust model in `docs/deploy-runbook.md` is verified against that
 version. Installing the SDK into the app venv would drag uvicorn forward for a
-feature the web app does not use. So the MCP server gets its own venv:
+feature the web app does not use. So the MCP server gets its own venv.
+
+**Since v3.40.1 the scripts create it.** `scripts/provision.sh` (step 5) and
+`scripts/upgrade.sh` (step 3, on a box that has none) run `fe_ensure_mcp_venv`,
+which does exactly the following; you only need it by hand on a box set up some
+other way:
 
 ```bash
 sudo python3 -m venv /opt/falconeye/mcp-venv
@@ -119,7 +124,10 @@ SDK. Nothing in this venv runs gunicorn; the app venv is untouched.
 (`fe_pip_sync`), and then proves the server works (`fe_check_mcp`, step 9): pip
 must find no unmet requirement of `mcp`, and `scripts/mcp_check.py` must start
 the server over stdio and get every declared tool back from `tools/list`. Either
-failure stops the upgrade with a repair command. Before v3.36.1 the upgrade
+failure stops the upgrade with a repair command. `scripts/mcp_check.py` also
+fails unless the server declares the documented count, 11 tools
+(`DOCUMENTED_TOOL_COUNT`, guarded by `tests/unit/test_doc_counts.py`), and
+`provision.sh` runs the same check as its last step. Before v3.36.1 the upgrade
 installed `requirements.txt` alone here, which silently downgraded uvicorn below
 the SDK's minimum on v3.36.0.
 

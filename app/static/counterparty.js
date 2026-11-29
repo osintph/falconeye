@@ -175,9 +175,15 @@ function cpRender(el, d) {
       feEl('div', { class: 'flex justify-between text-[10px] text-gray-600 mt-1' }, feEl('span', null, String(y0)), feEl('span', null, 'months with captures, per year'), feEl('span', null, String(y1))));
   }
   const tt = a.title_test || { evidence: 'none' };
+  const ttGap = ((tt.gap || {}).months) || 0;
   const ttText = tt.evidence === 'match' ? 'words shared beyond the domain name: ' + tt.shared.join(', ') + '. No sign of a change of owner.'
-    : tt.evidence === 'break' ? 'no words shared beyond the domain name, across a ' + ((a.longest_gap || {}).months || 0) + ' month gap. This is evidence of a break.'
+    : tt.evidence === 'break' ? 'no words shared beyond the domain name, across a ' + ttGap + ' month gap between them. This is evidence of a break.'
     : 'no evidence either way (' + (tt.reason || 'not enough data') + ').';
+  const pre = a.pre_registration;
+  const preText = !pre ? null : pre.kind === 'parked' ? 'only parking or for-sale pages'
+    : pre.kind === 'different' ? 'a different site (title: ' + pre.title + ', ' + pre.date + ')'
+    : pre.kind === 'untitled' ? 'pages that are not parking pages but carry no title'
+    : 'captures exist, but none could be read';
   el.appendChild(cpCardShell('archive', 'Archive history', d, a.ok ? [
     cpKv('First capture', a.first_capture || 'none'),
     cpKv('Latest capture', a.latest_capture || 'none'),
@@ -187,10 +193,12 @@ function cpRender(el, d) {
     (a.snapshots || []).length ? feEl('div', { class: 'mt-3 grid grid-cols-1 md:grid-cols-3 gap-2' }, a.snapshots.map(s =>
       feEl('div', { class: 'bg-gray-950 border border-gray-800 rounded px-3 py-2 min-w-0' },
         feEl('p', { class: 'text-[10px] text-gray-500 uppercase tracking-wide' }, s.role + ' snapshot, ' + s.date),
-        s.ok ? [feEl('p', { class: 'text-xs text-gray-200 mt-1 break-words' }, 'title: ' + (s.title || '(none)')), feEl('p', { class: 'text-xs text-gray-400 break-words' }, 'og:site_name: ' + (s.og_site_name || '(none)'))]
+        s.ok ? [feEl('p', { class: 'text-xs text-gray-200 mt-1 break-words' }, 'title: ' + (s.title || '(none)')), feEl('p', { class: 'text-xs text-gray-400 break-words' }, 'og:site_name: ' + (s.og_site_name || '(none)')),
+                s.parked ? feEl('p', { class: 'text-[10px] text-yellow-400 mt-1' }, 'parking or for-sale page: not compared') : null]
              : feEl('p', { class: 'text-xs text-gray-500 mt-1' }, 'could not be fetched'),
         feEl('a', { href: s.replay_url, target: '_blank', rel: 'noopener noreferrer', class: 'text-[10px] text-amber-400 hover:underline' }, 'open in Wayback')))) : null,
-    feEl('p', { class: 'text-xs text-gray-400 mt-3' }, 'Title comparison, earliest against latest snapshot, with the domain\'s own words, the TLD and common words removed: ' + ttText),
+    preText ? cpKv('Before registration', preText, pre.kind === 'different' ? 'text-yellow-400' : null) : null,
+    feEl('p', { class: 'text-xs text-gray-400 mt-3' }, 'Title comparison, earliest against latest snapshot that is not a parking page' + ((tt.compared || []).length === 2 ? ' (' + tt.compared.join(' and ') + ')' : '') + ', with the domain\'s own words, the TLD and common words removed: ' + ttText),
     feEl('p', { class: 'text-[11px] text-gray-600 mt-1' }, 'Earliest words: ' + ((tt.earliest_tokens || []).join(', ') || 'none') + '. Latest words: ' + ((tt.latest_tokens || []).join(', ') || 'none') + '.'),
   ] : feEl('p', { class: 'text-sm text-gray-400' }, 'The Wayback CDX API did not answer, so archive history is unknown.'),
   { ok: !!a.ok, raw: { requests: a.requests, snapshots: a.snapshots, title_test: a.title_test, by_year: a.by_year }, source: 'Internet Archive Wayback CDX API (2 requests) and up to 3 snapshots' }));
@@ -251,7 +259,7 @@ function cpRender(el, d) {
         feEl('td', { class: 'text-gray-200 break-words' }, mm.value))))))),
     col.checked && !(col.collisions || []).length ? feEl('p', { class: 'text-sm text-gray-300' }, 'No other domain checked publishes 2 or more of the same identifiers.') : null,
     col.checked ? cpKv('Related (1 match)', (col.related || []).length ? col.related.map(x => x.domain + ' (' + x.matched_labels.join(', ') + ')').join('; ') + '. Shown for reference; does not affect the verdict.' : 'none') : null,
-    col.checked ? cpKv('Candidates', col.candidates_considered + ' similar domains considered (brand label "' + col.brand_label + '"), ' + col.resolving + ' resolve, ' + col.fetched + ' had a page to read') : null,
+    col.checked ? cpKv('Candidates', col.candidates_considered + ' similar domains considered (brand label "' + col.brand_label + '"), ' + col.resolving + ' registered and resolving, ' + col.fetched + ' had a page to read') : null,
     col.checked && col.wildcard_answers ? cpKv('Registry wildcards', col.wildcard_answers + ' candidates answered with the registry\'s wildcard address (unregistered names) and were dropped') : null,
     feEl('p', { class: 'text-xs text-gray-500 mt-2' }, col.rule || ''),
   ], { raw: { collisions: col.collisions, related: col.related }, source: 'Hunt permutation engine and brand-label variants (cap 50), a DNS lookup each, one page fetch for each that resolves' }));
@@ -292,7 +300,9 @@ function cpPdf(d) {
     if (a.ok) {
       feKeyVal(st, 'First capture', a.first_capture || 'none'); feKeyVal(st, 'Latest capture', a.latest_capture || 'none');
       feKeyVal(st, 'Months with captures', String(a.months_with_captures || 0)); feKeyVal(st, 'Longest gap', (a.longest_gap || {}).months ? a.longest_gap.months + ' months (' + a.longest_gap.from + ' to ' + a.longest_gap.to + ')' : '-');
-      for (const s of a.snapshots || []) feKeyVal(st, s.role + ' ' + s.date, s.ok ? 'title: ' + (s.title || '(none)') + '; og:site_name: ' + (s.og_site_name || '(none)') : 'could not be fetched');
+      for (const s of a.snapshots || []) feKeyVal(st, s.role + ' ' + s.date, s.ok ? 'title: ' + (s.title || '(none)') + '; og:site_name: ' + (s.og_site_name || '(none)') + (s.parked ? '; parking or for-sale page, not compared' : '') : 'could not be fetched');
+      const pre = a.pre_registration;
+      if (pre) feKeyVal(st, 'Before registration', pre.kind === 'parked' ? 'only parking or for-sale pages' : pre.kind === 'different' ? 'a different site (title: ' + pre.title + ', ' + pre.date + ')' : pre.kind === 'untitled' ? 'pages that are not parking pages but carry no title' : 'captures exist, but none could be read');
       const tt = a.title_test || {};
       feKeyVal(st, 'Title comparison', (tt.evidence === 'none' ? 'no evidence either way' : tt.evidence) + (tt.reason ? ' (' + tt.reason + ')' : ''));
     } else feText(st, 'The Wayback CDX API did not answer.', { size: 9.5 });
