@@ -534,10 +534,10 @@ pytest tests/ -v
 or Ubuntu's `nodejs`, standard library only) or, on a Mac, JavaScriptCore. With
 neither it is skipped, and `scripts/upgrade.sh` and `provision.sh` warn about it.
 
-Expected baseline on v3.41.0, full suite, nothing ignored:
+Expected baseline on v3.42.0, full suite, nothing ignored:
 
-- **macOS, Python 3.12, a dev venv with the optional packages: 2564 passed, 13 skipped.** The 13 skips need material that is not in the repository: two JPEG EXIF fixtures (`tests/image_search/test_exif.py`), nine tests against real kit bundles (set `FALCONEYE_KIT_BUNDLES`), and two live smoke tests (set `FALCONEYE_LIVE_SMOKE=1`).
-- **Ubuntu 24.04, the app venv `provision.sh` builds: 2550 passed, 27 skipped.** The same 13, plus 10 that need packages the production venv does not carry (`pypdf` 5, `holehe` 2, the MCP SDK 3, which lives in the separate MCP venv) and 4 kit-scope cases that need a live kit source file kept outside git. Measured on a clean Ubuntu 24.04 arm64 VM on 2026-12-10 for v3.41.0 (provisioned at 3.40.3, upgraded with `upgrade.sh`), run as the checkout's owner (run as root, git refuses the tree and two git-based tests skip). v3.40.2 matched on arm64 and x86_64.
+- **macOS, Python 3.12, a dev venv with the optional packages: 2620 passed, 13 skipped.** The 13 skips need material that is not in the repository: two JPEG EXIF fixtures (`tests/image_search/test_exif.py`), nine tests against real kit bundles (set `FALCONEYE_KIT_BUNDLES`), and two live smoke tests (set `FALCONEYE_LIVE_SMOKE=1`). A machine with the Route Map desktop app's DB-IP files also runs the download checks against them; elsewhere that test skips.
+- **Ubuntu 24.04, the app venv `provision.sh` builds: 2605 passed, 28 skipped.** The same 13, the real DB-IP files check, plus 10 that need packages the production venv does not carry (`pypdf` 5, `holehe` 2, the MCP SDK 3, which lives in the separate MCP venv) and 4 kit-scope cases that need a live kit source file kept outside git. Measured on a clean Ubuntu 24.04 arm64 VM on 2026-12-10 for v3.42.0 (provisioned at 3.41.0, upgraded with `upgrade.sh`), run as the checkout's owner (run as root, git refuses the tree and two git-based tests skip). v3.40.2 matched on arm64 and x86_64.
 
 The Case File XSS test runs in both (Node on Ubuntu, Node or JavaScriptCore on macOS).
 

@@ -155,9 +155,18 @@ download page and do not say which file they cover.
   backup exclusion, credits, privacy wording). `tests/conftest.py` gives every
   test an empty DB-IP directory, so a box with real files installed runs the
   suite the same way.
-- Baselines: macOS, Python 3.12, dev venv: 2620 passed, 13 skipped (one more
-  test runs the download checks against real DB-IP files when the desktop app's
-  copies are on the machine, and skips elsewhere).
+- The Route Map route tests now stub RIPEstat `network-info` for the visitor's
+  ASN (POST /trace). Unstubbed, the Atlas tests made a real request, which in
+  the Ubuntu VM run was slow enough to fail the 5 s "returns immediately" check.
+- Baselines: macOS, Python 3.12, dev venv: 2620 passed, 13 skipped. Ubuntu 24.04
+  app venv (clean VM, provisioned at 3.41.0 and upgraded): 2605 passed, 28
+  skipped. One test runs the download checks against real DB-IP files when the
+  desktop app's copies are on the machine, and skips elsewhere.
+- Upgrade tested from 3.41.0 on a clean Ubuntu 24.04 VM: the real December
+  files downloaded and passed every check, the timer was listed, a second run
+  downloaded nothing, and with db-ip.com unreachable the installed month was
+  kept (exit 0) or, with nothing installed, the unit failed and traces were
+  placed through RIPEstat with HTTP 200 until a later run installed the files.
 
 ---
 

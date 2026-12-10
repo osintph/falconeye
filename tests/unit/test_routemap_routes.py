@@ -78,6 +78,16 @@ def offline(monkeypatch):
     monkeypatch.setattr(tokens, "_redis", None)
     tokens._local.clear()
 
+    # POST /trace asks RIPEstat network-info for the visitor's ASN. Unstubbed,
+    # the Atlas tests made that request for real: on a slow link it took long
+    # enough to fail the 5 s "returns immediately" check (seen in the v3.42.0
+    # Ubuntu VM run). A test that needs a network answer stubs its own.
+    async def no_network(client_ip):
+        return None, None
+
+    from app.routemap import routes as _routes
+    monkeypatch.setattr(_routes, "_client_network", no_network)
+
 
 # ---------- capabilities ----------
 
