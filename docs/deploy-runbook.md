@@ -86,7 +86,10 @@ Compiled extension modules are not the problem. The wheels for `lxml` (6.2.0 fro
 v3.40.3), `Pillow`
 and `rapidfuzz` statically link what they need, verified with `ldd` against the
 installed venv: every `.so` resolves only `libc`, `libm`, `libstdc++`, `libgcc_s`
-and `libz`, all of which are on any Ubuntu. So the full list is short:
+and `libz`, all of which are on any Ubuntu. routemap-engine 0.9.1 (v3.41.0) is
+pure Python; its ctypes calls (libc, and Windows and macOS system libraries) sit
+inside the desktop prober and adapter functions, which load nothing at import and
+which FalconEye never calls, so it adds nothing here. So the full list is short:
 
 ```
 sudo apt-get install -y --no-install-recommends \
@@ -216,7 +219,7 @@ from `scripts/lib/common.sh`. Doing it by hand means doing exactly these.
 variable other than the two keys, never replaces the vhost or a certificate, and
 copies the unit, the timers and the snippets only when they changed.
 
-### What the live server relies on, and who installs it (v3.40.1 audit, updated v3.40.2 and v3.40.3)
+### What the live server relies on, and who installs it (v3.40.1 audit, updated v3.40.2, v3.40.3 and v3.41.0)
 
 | Item | Needed by | `provision.sh` installs it | Fixed in v3.40.1 |
 |---|---|---|---|
@@ -227,7 +230,7 @@ copies the unit, the timers and the snippets only when they changed.
 | nginx | the web server | yes | yes (was never installed by a script) |
 | sqlite3, curl, openssl, ca-certificates | release actions, checks, certificates, `.fecase` verification | yes | yes |
 | nodejs | the Case File XSS test on the server | yes | yes |
-| App venv packages (`requirements.txt`) | the app | yes (v3.40.3: lxml 6.2.0, reinstalled by `upgrade.sh` because the file changed) | no (already) |
+| App venv packages (`requirements.txt`) | the app | yes (v3.40.3: lxml 6.2.0; v3.41.0: routemap-engine 0.9.1; each reinstalled by `upgrade.sh` because the file changed) | no (already) |
 | pytest (`requirements-test.txt`) | the test suite on the box | yes | yes (was installed by hand on the live box) |
 | The MCP venv and its packages | the MCP server | yes | yes (was a manual step) |
 | Service user | every unit (`User=ubuntu`) | yes, created when missing | yes |

@@ -5,6 +5,121 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [3.41.0] - 2026-12-10
+
+The Route Map engine moves from routemap-engine 0.2.2 to 0.9.1, which places
+OVHcloud backbone routers by their own names, places anycast destinations and
+gaps between two placed hops, and rejects more wrong IP-database placements.
+The SSRF guard now follows the IANA special-purpose address registries row by
+row, the same on every Python.
+
+### What you must do on upgrade
+
+- **Nothing.** `sudo /opt/falconeye/app_src/scripts/upgrade.sh v3.41.0`
+  reinstalls both venvs (`requirements.txt` changed) and restarts the service.
+  No new variable, no migration, no cache flush.
+- **An MCP client attached during the upgrade** loses its server process when
+  the MCP venv is reinstalled. Reconnect it.
+
+### New packages
+
+- No apt package and no systemd unit is added.
+- pip: `routemap-engine` 0.2.2 to 0.9.1 (PyPI, the same files as the engine's
+  v0.9.1 tag). It needs Python 3.11 or later, `httpx>=0.27` and
+  `dnspython>=2.9.2`; FalconEye's pins (Python 3.12, httpx 0.27.0, dnspython
+  2.9.2) already meet them, so no other pin moves.
+
+### Changed: Route Map (engine 0.9.1)
+
+1. **OVHcloud in the carrier site-code table** (40 sites, from OVH's public
+   network weathermap), so a hop such as `be102.lil1-rbx1-sbb2-nc5.fr.eu` is
+   placed in Roubaix by `site-code` instead of left to the IP database. The
+   table has 153 rows (113 Arelion, unchanged). Site codes may now carry digits
+   (`bom1`, `lon1`, `sin1`).
+2. **Two new placement sources.** `anycast`: a destination that answered faster
+   than its registered place allows is placed at the largest city its round trip
+   reaches. `neighbours`: a hop no source placed, between two placed hops within
+   50 km of each other, is placed there when its own round trip allows it. Both
+   say why in `reason`. They have their own colours, map and PNG legend entries,
+   and a line in the Source help text.
+3. **Fewer wrong IP-database placements.** A database placement between two
+   placed hops in the same area is rejected when the rise in round trip cannot
+   pay for the detour; such a hop is listed as not placed, with the reason. One
+   address has one placement across the trace, and at a hop several routers
+   answered, the hostname shown is that router's own.
+4. **The Hoiho ruleset date** is shown also when every answer came from the
+   cache. It is kept in one `__hoiho_ruleset__` row of
+   `route_map_hostname_cache`; when a trace has no hostname to ask about and no
+   date is recorded, Hoiho is asked once with the fixed placeholder
+   `ruleset-check.routemap.invalid`, which carries no user data. The privacy text
+   says so.
+5. **API and MCP output.** Hop `source` can now be `anycast` or `neighbours`, and
+   an `ip-db` hop carries `ip_provider` (`ripestat`). A trace line longer than
+   1,000 characters is refused as not a trace line (HTTP 400). Fields from Hoiho
+   and RIPEstat are checked before they are passed on, cached ones too.
+6. **Special-purpose addresses in a trace** follow the IANA registries:
+   192.88.99.0/24 is now geolocated, 3fff::/20 and 5f00::/16 are "local".
+7. The origin picker's city list has 34,156 places (four OVHcloud data-centre
+   towns added from GeoNames).
+
+### Changed: SSRF guard
+
+`app.utils.safe_fetch.is_private_ip`, which every fetch through `safe_fetch`
+checks (the Phishing Scanner, the URL Expander, kit acquisition, Hunt, Counterparty
+Check and the other features that import it) and which the Attack Surface port
+scan and findings call directly, now
+decides every row of the IANA IPv4 and IPv6 special-purpose registries from its
+own table (most specific row wins), blocks multicast and every IPv6 form that
+carries an IPv4 address (IPv4-mapped `::ffff:0:0/96` whole, IPv4-compatible
+`::/96`, IPv4-translated `::ffff:0:0:0/96`, NAT64, 6to4, Teredo), and keeps the
+stdlib flags only as a stricter fallback for addresses no row covers. Before, the
+answer came from the running Python's `ipaddress` tables, which changed in
+3.12.4 and 3.13. It is FalconEye's own table, not the Route Map engine's: the
+guard must not move with a Route Map dependency, and its policy differs (mapped
+addresses blocked whole).
+
+Ranges whose handling changes (B blocked, A allowed):
+
+On Python 3.12.3, the Python `provision.sh` installs on Ubuntu 24.04 and the
+one the public instance runs (measured on a clean Ubuntu 24.04 VM, every registry
+row's first, middle and last address):
+
+| Range | Before | Now |
+|---|---|---|
+| 192.88.99.0/24 (deprecated 6to4 relay anycast, with 192.88.99.2/32) | allowed | blocked |
+| 3fff::/20 (IPv6 documentation) | allowed | blocked |
+| ::ffff:0:0/96 with a public IPv4 address inside (e.g. ::ffff:8.8.8.8) | allowed (unwrapped) | blocked |
+| 2001:1::3/128 (DNS-SD SRP anycast, globally reachable) | blocked | allowed |
+
+On an interpreter with the pre-3.12.4 tables (checked on Python 3.9.6) the old
+guard also allowed 2002::/16 (6to4: 2002:7f00:1:: wraps 127.0.0.1) and most of
+192.0.0.0/24 (192.0.0.8 and 192.0.0.11 to .169 and .172 to .255), now blocked, and blocked the
+globally reachable 2001:1::1/128, 2001:1::2/128, 2001:3::/32, 2001:4:112::/48,
+2001:20::/28 and 2001:30::/28, now allowed. On Python 3.12.16 the list is the
+3.12.3 one without 3fff::/20. The new guard gives the same answer for every
+sampled address on 3.9.6, 3.11.14, 3.12.3, 3.12.16 and 3.13.8.
+
+Unchanged, blocked before and after (now by the table rather than by the
+interpreter): 100.64.0.0/10, 198.18.0.0/15, 5f00::/16 (the old guard caught it
+as stdlib-reserved on every interpreter checked), IPv4-mapped addresses with a
+private IPv4 inside, IPv4-compatible ::/96, IPv4-translated, NAT64, Teredo and
+the usual private, loopback, link-local, multicast and reserved blocks.
+
+### Tests
+
+- `tests/unit/test_routemap_sitecodes.py`: the site-code format is the engine's
+  own `lookup()` gate, and every table row must be reachable through `lookup()`
+  (the old `[a-z]{2,6}` rejected the OVHcloud codes).
+- `tests/unit/test_routemap_ui_sources.py`: every `SOURCE_*` the engine can emit
+  has a colour and Source help text, every drawn source is in the legend, and the
+  screen and PNG legends share one list.
+- `tests/unit/test_ssrf_iana.py`: every registry row (first, middle and last
+  address) from vendored IANA CSVs, the same with the stdlib fallback switched
+  off, the named ranges, mapped and compatible forms, and DNS names that resolve
+  to each, alone and among public addresses.
+
+---
+
 ## [3.40.3] - 2026-11-29
 
 The MCP Attack Surface tool works again and can no longer get around ownership
