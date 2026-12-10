@@ -3,9 +3,12 @@ SSRF-safe HTTP fetcher for user-supplied URLs.
 
 Threat model and the three bypass classes this closes:
   1. Encoding / IPv6 / metadata bypass: `is_private_ip` classifies the RESOLVED
-     address (unwrapping IPv4-mapped IPv6, blocking CGNAT / NAT64 / 0.0.0.0/8 /
-     loopback / link-local / reserved). `resolve_and_check` rejects the host if
-     ANY resolved address is private.
+     address against the IANA IPv4 and IPv6 special-purpose registries, row by
+     row, in this file's own table (v3.41.0), so the answer no longer depends on
+     the Python version's ipaddress tables. Every IPv6 form that carries an IPv4
+     address (IPv4-mapped, IPv4-compatible, IPv4-translated, NAT64, 6to4, Teredo)
+     is refused outright. `resolve_and_check` rejects the host if ANY resolved
+     address is private.
   2. Redirect-chain bypass: `follow_redirects=False`; each hop's Location is parsed
      and the new URL is fully re-resolved-validated-pinned before it is fetched.
   3. DNS rebinding (TOCTOU), the v3.11.0 fix: we resolve the hostname ONCE, then
@@ -46,17 +49,53 @@ ALLOWED_SCHEMES = {"http", "https"}
 # fully-read bundle; callers that only need headers pass something much smaller.
 DEFAULT_MAX_BYTES = 10_000_000
 
-# Explicit blocks for ranges that ipaddress stdlib does not classify via the
-# is_private / is_loopback / is_link_local / is_reserved / is_unspecified flags:
-#   0.0.0.0/8     , "This" network (RFC 1122 §3.2.1.3)
-#   100.64.0.0/10 , CGNAT (RFC 6598): NOT in is_private on older Pythons
-#   64:ff9b::/96  , NAT64 well-known prefix (RFC 6052): NOT reliably in stdlib flags
-# Remaining ranges (169.254.0.0/16, fe80::/10, ::/128, ::1, ::ffff:a.b.c.d)
-# are caught by is_link_local, is_unspecified, is_loopback, or the ipv4_mapped
-# unwrap below.
-_CGNAT = ipaddress.ip_network("100.64.0.0/10")
-_NAT64 = ipaddress.ip_network("64:ff9b::/96")
-_THIS_NETWORK = ipaddress.ip_network("0.0.0.0/8")
+# The IANA special-purpose address registries, as this guard's own table
+# (v3.41.0). Until v3.40.3 the guard leaned on the stdlib's is_private /
+# is_reserved flags plus three explicit blocks, and those flags changed in Python
+# 3.12.4 and 3.13: the same address got a different answer on different
+# Pythons, and an older interpreter did not know 3fff::/20, 5f00::/16 or the
+# deprecated 192.88.99.0/24 at all. Now every registry row is decided here.
+#
+# Source: https://www.iana.org/assignments/iana-ipv4-special-registry/ and
+# https://www.iana.org/assignments/iana-ipv6-special-registry/, vendored in
+# tests/fixtures/iana/ and checked row by row by tests/unit/test_ssrf_iana.py.
+#
+# Blocked: every row whose "Globally Reachable" is False, N/A or blank
+# (deprecated), plus three additions the registries do not list as special:
+# multicast (224.0.0.0/4, ff00::/8), the IPv4-compatible block ::/96 (RFC 4291,
+# deprecated, an IPv4 address inside) and the IPv4-translated block
+# ::ffff:0:0:0/96 (RFC 2765). The registry's own IPv4-mapped row ::ffff:0:0/96
+# is blocked whole, as the registry says, rather than unwrapped. One override:
+# the NAT64 well-known prefix 64:ff9b::/96 is globally reachable in the registry
+# but stands for an IPv4 host behind a translator, so it is blocked.
+_SPECIAL_BLOCKED = tuple(ipaddress.ip_network(n) for n in (
+    # IPv4
+    "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
+    "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "192.168.0.0/16",
+    "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4",
+    "255.255.255.255/32",
+    # IPv6
+    "::/96", "::ffff:0:0/96", "::ffff:0:0:0/96", "64:ff9b::/96", "64:ff9b:1::/48",
+    "100::/64", "100:0:0:1::/64", "2001::/23", "2001::/32", "2001:2::/48", "2001:10::/28",
+    "2001:db8::/32", "2002::/16", "3fff::/20", "5f00::/16", "fc00::/7", "fe80::/10",
+    "ff00::/8",
+))
+
+# Globally reachable rows inside a blocked row (the registry's "True" inside a
+# "False"): the most specific row wins, as the registry intends.
+_SPECIAL_REACHABLE = tuple(ipaddress.ip_network(n) for n in (
+    "192.0.0.9/32", "192.0.0.10/32", "192.31.196.0/24", "192.52.193.0/24", "192.175.48.0/24",
+    "2001:1::1/128", "2001:1::2/128", "2001:1::3/128", "2001:3::/32", "2001:4:112::/48",
+    "2001:20::/28", "2001:30::/28", "2620:4f:8000::/48",
+))
+
+
+def _stdlib_flags(ip) -> bool:
+    """What the running Python's ipaddress tables say. Consulted only for an
+    address no registry row covers, so it can only ever make the guard stricter
+    (unallocated IPv6 space is is_reserved), never decide a registry row."""
+    return bool(ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved
+                or ip.is_multicast or ip.is_unspecified)
 
 
 class SafeFetchError(Exception):
@@ -74,34 +113,21 @@ class PinnedConnection:
 
 
 def is_private_ip(addr: str) -> bool:
-    """Return True if *addr* should be blocked (private, loopback, link-local, etc.)."""
+    """Return True if *addr* should be blocked: anything the IANA special-purpose
+    registries do not mark globally reachable, multicast, and every IPv6 form
+    that carries an IPv4 address. Unparseable input is blocked (fail closed)."""
     try:
         ip = ipaddress.ip_address(addr)
     except ValueError:
-        return True  # fail closed on unparseable addresses
-
-    # Unwrap ::ffff:a.b.c.d to get the real IPv4 address.
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
-        ip = ip.ipv4_mapped
-
-    if (
-        ip.is_private
-        or ip.is_loopback
-        or ip.is_link_local
-        or ip.is_reserved
-        or ip.is_multicast
-        or ip.is_unspecified
-    ):
         return True
 
-    if isinstance(ip, ipaddress.IPv4Address):
-        if ip in _CGNAT or ip in _THIS_NETWORK:
-            return True
-    elif isinstance(ip, ipaddress.IPv6Address):
-        if ip in _NAT64:
-            return True
-
-    return False
+    blocked = [n for n in _SPECIAL_BLOCKED if n.version == ip.version and ip in n]
+    reachable = [n for n in _SPECIAL_REACHABLE if n.version == ip.version and ip in n]
+    if blocked or reachable:
+        most_blocked = max((n.prefixlen for n in blocked), default=-1)
+        most_reachable = max((n.prefixlen for n in reachable), default=-1)
+        return most_blocked >= most_reachable
+    return _stdlib_flags(ip)
 
 
 def resolve_and_check(host: str) -> list[str]:
