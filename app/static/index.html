@@ -1575,6 +1575,10 @@
       Source column: <span class="src-hoiho">hoiho</span> is the router hostname decoded by CAIDA's
       Hoiho ruleset, <span class="src-site-code">site-code</span> is the carrier's own site code in
       the hostname, <span class="src-ip-db">ip-db</span> is an IP geolocation database,
+      <span class="src-anycast">anycast</span> is a destination that answered faster than its
+      registered place allows, drawn at the largest city its round trip reaches,
+      <span class="src-neighbours">neighbours</span> is a hop no source placed, inferred from the two
+      placed hops either side of it when they are within 50 km of each other and its own round trip allows it,
       <span class="src-local">local</span> is a private, CGNAT or reserved address placed at the
       probe without querying anything, and <span class="src-unresolved">unresolved</span> means no
       source survived. Hoiho ruleset <span id="rm-ruleset" class="text-gray-500"></span>.
@@ -1907,7 +1911,7 @@
                 <tr class="border-b border-gray-800">
                   <td class="py-2">Route Map</td>
                   <td class="py-2 font-mono">router hostnames from the trace</td>
-                  <td class="py-2">CAIDA Hoiho (api.hoiho.caida.org), which decodes a router's own hostname into a location. Only public router hostnames are sent; private, CGNAT and local hops never are. Cached here for 30 days.</td>
+                  <td class="py-2">CAIDA Hoiho (api.hoiho.caida.org), which decodes a router's own hostname into a location. Only public router hostnames are sent; private, CGNAT and local hops never are. Cached here for 30 days. When a trace has no hostname to ask about and no answer here records which Hoiho ruleset was used, one fixed placeholder name (ruleset-check.routemap.invalid, no data from you) is sent instead to learn the ruleset date, which is then kept with the cache.</td>
                 </tr>
                 <tr class="border-b border-gray-800">
                   <td class="py-2">Route Map</td>
@@ -2058,7 +2062,7 @@
       <input id="rm-city-q" type="text" placeholder="Manila, Frankfurt, Sao Paulo..." autocomplete="off"
         class="w-full bg-gray-950 border border-gray-700 rounded px-4 py-2 text-sm focus:outline-none focus:border-amber-400" />
       <div id="rm-city-results" class="mt-2 space-y-1"></div>
-      <p class="text-[11px] text-gray-600 mt-2">Offline list of 34,152 cities bundled with FalconEye. Nothing you type here leaves the page until you pick one.</p>
+      <p class="text-[11px] text-gray-600 mt-2">Offline list of 34,156 cities bundled with FalconEye. Nothing you type here leaves the page until you pick one.</p>
     </div>
 
     <div class="mb-4">

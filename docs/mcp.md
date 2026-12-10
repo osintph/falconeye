@@ -87,6 +87,18 @@ evidence for every card. A fresh check counts against `COUNTERPARTY_PER_DAY`
 result does not. It checks organisations, never people. Case File is not exposed
 over MCP in this release.
 
+**`route_map` placements (v3.41.0, routemap-engine 0.9.1).** Each hop's
+`source` is one of `hoiho`, `site-code`, `ip-db`, `anycast`, `neighbours`,
+`local` or `unresolved`, and `reason` says why. Two are inferred rather than
+looked up: `anycast` is a destination that answered faster than its registered
+place allows, placed at the largest city its round trip reaches; `neighbours` is
+a hop no source placed, between two placed hops within 50 km of each other,
+placed there when its own round trip allows it. An `ip-db` hop also carries
+`ip_provider` (`ripestat` on this instance). The carrier site-code table now
+covers OVHcloud (AS16276) as well as Arelion (AS1299), so OVH backbone hops
+are placed by their router names. A trace line longer than 1,000 characters is
+refused as not a trace line.
+
 **What `asm_discover` leaves behind (v3.39.0).** It runs through the normal job
 row (an operator scan with credentials, an owner scan with a grant), so once it finishes the `asm_scans` row and the audit
 row hold the domain only as HMAC-SHA256 under `FE_HASH_KEY`, as for a scan from

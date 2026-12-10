@@ -388,7 +388,13 @@ TOOLS: tuple[Tool, ...] = (
             "Hops are placed from the router hostname first (CAIDA Hoiho, then "
             "a bundled carrier site-code table) and from an IP geolocation "
             "database only as a fallback, and each hop reports which one it "
-            "was. This tool never runs a traceroute and never creates a RIPE "
+            "was (source hoiho, site-code or ip-db, with ip_provider naming the "
+            "database). Two placements are inferred rather than looked up: a "
+            "destination that answered faster than its registered place allows "
+            "is placed at the largest city its round trip reaches (source "
+            "anycast), and a hop no source placed, between two placed hops "
+            "within 50 km of each other, is placed there when its own round "
+            "trip allows it (source neighbours); each says why in reason. This tool never runs a traceroute and never creates a RIPE "
             "Atlas measurement: it reads text you already have. "
             + _CACHE["route_map"]
         ),

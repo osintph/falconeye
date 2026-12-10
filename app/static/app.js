@@ -8355,8 +8355,22 @@ document.addEventListener('click', async (e) => {
 
 const RM = (id) => document.getElementById(id);
 const RM_STORE_KEY = 'fe_routemap_origin';
+// One colour per hop source the engine can emit (routemap_engine.geo SOURCE_*;
+// tests/unit/test_routemap_ui_sources.py fails if the engine adds one this map,
+// the legend or the Source help text does not know). anycast and neighbours
+// arrived with engine 0.8.0 (v3.41.0).
 const RM_SRC_COLOR = { hoiho: '#4ade80', 'site-code': '#a78bfa', 'ip-db': '#60a5fa',
+                       anycast: '#f472b6', neighbours: '#2dd4bf',
                        local: '#9ca3af', unresolved: '#f87171', origin: '#fbbf24' };
+// The map legend, on screen and in the PNG export: every source that draws a marker.
+const RM_LEGEND = [
+  ['origin', 'you'],
+  ['hoiho', 'hostname (Hoiho)'],
+  ['site-code', 'carrier site code'],
+  ['ip-db', 'IP database'],
+  ['anycast', 'anycast destination'],
+  ['neighbours', 'inferred from neighbours'],
+];
 // Markers closer than this on screen become one numbered cluster. Collapsing by
 // city name alone is not enough: Santa Clara and San Jose are different cities
 // 20 km apart whose markers sit on top of each other at world zoom.
@@ -8768,7 +8782,7 @@ function rmPaintRoute(base, data, points, opts) {
             ? `<strong>${escapeHtml(c.members[0].place || 'your location')}</strong><br>where you are`
             : c.members.map(m =>
                 `<strong>${escapeHtml(m.place || 'unknown')}</strong> ` +
-                `<span style="color:${RM_SRC_COLOR[m.source]}">${escapeHtml(m.source)}</span><br>` +
+                `<span style="color:${RM_SRC_COLOR[m.source] || '#9ca3af'}">${escapeHtml(m.source)}</span><br>` +
                 `hop ${m.hops.map(x => x.hop).join(', ')}`).join('<hr style="border-color:#374151;margin:3px 0">');
           tip.style('opacity', 1).html(html)
             .style('left', (event.clientX - r.left + 12) + 'px')
@@ -8791,10 +8805,7 @@ function rmPaintRoute(base, data, points, opts) {
 function rmLegendHtml(clusters, data) {
   const clustered = clusters.filter(c => c.members.length > 1).length;
   return `
-    <span class="flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-full" style="background:${RM_SRC_COLOR.origin}"></span>you</span>
-    <span class="flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-full" style="background:${RM_SRC_COLOR.hoiho}"></span>hostname (Hoiho)</span>
-    <span class="flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-full" style="background:${RM_SRC_COLOR['site-code']}"></span>carrier site code</span>
-    <span class="flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-full" style="background:${RM_SRC_COLOR['ip-db']}"></span>IP database</span>
+    ${RM_LEGEND.map(([src, label]) => `<span class="flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-full" style="background:${RM_SRC_COLOR[src]}"></span>${label}</span>`).join('\n    ')}
     <span class="text-gray-600">${clusters.length - 1} markers, ${data.hops.length} hops${clustered ? `, ${clustered} clustered` : ''}</span>`;
 }
 
@@ -8983,12 +8994,7 @@ async function rmRenderExportSvg(data) {
       .attr('width', RM_EXPORT_W).attr('height', 54)
       .attr('fill', '#0a0a0a').attr('fill-opacity', 0.82);
 
-    const entries = [
-      ['you', RM_SRC_COLOR.origin],
-      ['hostname (Hoiho)', RM_SRC_COLOR.hoiho],
-      ['carrier site code', RM_SRC_COLOR['site-code']],
-      ['IP database', RM_SRC_COLOR['ip-db']],
-    ];
+    const entries = RM_LEGEND.map(([src, label]) => [label, RM_SRC_COLOR[src]]);
     let lx = 18;
     entries.forEach(([label, colour]) => {
       legend.append('circle').attr('cx', lx).attr('cy', RM_EXPORT_H - 32)

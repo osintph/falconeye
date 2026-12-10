@@ -1141,9 +1141,10 @@ pipeline. Nothing from a trace is stored.
 
 Since v3.36.0 the engine (parsers, Hoiho client, site-code table, city list,
 the physics bound) is the [routemap-engine](https://github.com/osintph/routemap-engine)
-package, pinned by commit in `requirements.txt` and installed by
-`scripts/upgrade.sh` like any other dependency (pip fetches it from GitHub, so
-the box needs `git`, which every supported install already has). What stays in
+package, pinned by version in `requirements.txt` (routemap-engine 0.9.1 since
+v3.41.0) and installed from PyPI by `scripts/upgrade.sh` like any other
+dependency. Engine 0.9.1 needs Python 3.11 or later and dnspython 2.9.2 or later,
+both already what the scripts install. What stays in
 `app/routemap/` is web-specific: the Atlas client, the upload tokens and Redis,
 the routes, and the wiring of this instance's config into the engine. Engine
 log lines appear under the `routemap_engine.*` logger names, at the same level
@@ -1208,7 +1209,10 @@ excluded.
 ### The carrier site-code table
 
 Ships inside the routemap-engine package (`routemap_engine/data/site_codes.tsv`),
-generated from each carrier's own published router list. A new carrier or site
+generated from each carrier's own published router list: Arelion (AS1299, its
+looking glass) and, since v3.41.0, OVHcloud (AS16276, its network weathermap).
+`GET /api/routemap/capabilities` reports the row count as `site_code_count`
+(153 with engine 0.9.1). A new carrier or site
 is a routemap release and a pin bump here, not an edit on the box. See
 `routemap_engine/data/README.md` in that repository for how to add a carrier,
 and why the table is deliberately narrow.
@@ -1221,7 +1225,7 @@ not the city, not the visitor's IP. The only persistent state is inside
 
 | Table | Holds | Lifetime |
 |---|---|---|
-| `route_map_hostname_cache` | router hostnames and their Hoiho locations | 30 days |
+| `route_map_hostname_cache` | router hostnames and their Hoiho locations, plus one `__hoiho_ruleset__` row with the Hoiho ruleset date (v3.41.0) | 30 days |
 | `routemap_atlas_spend` | credits spent per UTC day | 48 hours |
 | `routemap_atlas_probes` | probe lists per ASN or country | 6 hours |
 | `routemap_*_rl` | per-IP daily counters | 48 hours |
