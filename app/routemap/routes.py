@@ -40,6 +40,7 @@ from app.config import (ATLAS_PER_DAY, HTTPX_TIMEOUT, OPERATOR_CONTACT_UA,
                         ROUTEMAP_ANALYSES_PER_DAY, ROUTEMAP_MAX_UPLOAD_BYTES,
                         ROUTEMAP_TOKENS_PER_DAY, ROUTEMAP_TOKEN_TTL_SECONDS)
 from app.routemap import atlas, cities, dbip, enrich, geo, hoiho, sitecodes, tokens
+from app import ripestat as ripestat_api
 from app.routemap.parse import MAX_TRACE_BYTES, TraceParseError
 from app.utils import rate_limit
 from app.utils.client_ip import get_client_ip, get_client_ip_key
@@ -268,8 +269,8 @@ async def _client_network(client_ip: str) -> tuple[int | None, str | None]:
     try:
         async with httpx.AsyncClient() as client:
             response = await client.get(
-                "https://stat.ripe.net/data/network-info/data.json",
-                params={"resource": client_ip}, timeout=HTTPX_TIMEOUT,
+                ripestat_api.url("network-info"),
+                params=ripestat_api.params(client_ip), timeout=HTTPX_TIMEOUT,
                 headers={"User-Agent": USER_AGENT})
         if response.status_code == 200:
             asns = ((response.json() or {}).get("data") or {}).get("asns") or []

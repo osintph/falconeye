@@ -13,7 +13,7 @@ the offline DB-IP Lite City file first (app/routemap/dbip.py) and RIPEstat
 only for the addresses that file does not answer (the engine's
 ``offline.layered_ip_db``; with no file, every public address goes to
 RIPEstat as before). The RIPEstat call carries this instance's
-User-Agent and timeout, Hoiho goes through ``app.routemap.hoiho`` (this
+User-Agent, timeout and sourceapp (app/ripestat.py), Hoiho goes through ``app.routemap.hoiho`` (this
 instance's config and database cache), and the per-source budgets are module
 attributes. :func:`sources` reads all of them at call time, so patching any
 name in this module changes the next trace, which is what the tests rely on.
@@ -30,6 +30,7 @@ from routemap_engine.geo import (  # noqa: F401 - re-exported for callers
     locate_hops, max_distance_km, reverse_dns, rtt_allows)
 
 from app.config import HTTPX_TIMEOUT, OPERATOR_CONTACT_UA
+from app import ripestat as ripestat_api
 from app.routemap import dbip, hoiho
 from app.routemap.parse import Hop
 
@@ -44,7 +45,8 @@ REVERSE_DNS_BUDGET_SECONDS = _engine.REVERSE_DNS_BUDGET_SECONDS
 
 async def ip_geolocate(addresses: list[str]) -> dict:
     """Geolocate public addresses through RIPEstat. Never raises."""
-    return await _engine.ip_geolocate(addresses, user_agent=USER_AGENT, timeout=HTTPX_TIMEOUT)
+    return await _engine.ip_geolocate(addresses, user_agent=USER_AGENT, timeout=HTTPX_TIMEOUT,
+                                      sourceapp=ripestat_api.SOURCEAPP)
 
 
 def ip_db():

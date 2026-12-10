@@ -8813,11 +8813,16 @@ function rmPaintRoute(base, data, points, opts) {
   return clusters;
 }
 
+/* "1 marker", "2 markers", "0 hops": the count and its noun, singular only for one. */
+function rmCount(n, noun) {
+  return `${n} ${noun}${n === 1 ? '' : 's'}`;
+}
+
 function rmLegendHtml(clusters, data) {
   const clustered = clusters.filter(c => c.members.length > 1).length;
   return `
     ${RM_LEGEND.map(([src, label]) => `<span class="flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-full" style="background:${RM_SRC_COLOR[src]}"></span>${label}</span>`).join('\n    ')}
-    <span class="text-gray-600">${clusters.length - 1} markers, ${data.hops.length} hops${clustered ? `, ${clustered} clustered` : ''}</span>`;
+    <span class="text-gray-600">${rmCount(clusters.length - 1, 'marker')}, ${rmCount(data.hops.length, 'hop')}${clustered ? `, ${clustered} clustered` : ''}</span>`;
 }
 
 var _rmZoom = null;
@@ -9284,7 +9289,7 @@ function rmRenderHopDetail(data) {
     return;
   }
   const head = rmEl('div', 'flex items-baseline justify-between gap-2 mb-2');
-  head.append(rmEl('span', 'text-gray-200 font-bold text-sm', 'Hop ' + h.hop));
+  head.append(rmEl('h4', 'text-gray-200 font-bold text-sm', 'Hop ' + h.hop));
   const copy = rmEl('button', 'bg-gray-800 text-gray-300 px-2 py-1 rounded text-[11px] hover:bg-gray-700', 'Copy');
   copy.type = 'button';
   copy.onclick = async () => {
@@ -9474,7 +9479,7 @@ function rmRenderResult(data) {
   const drawn = data.hops.filter(h => h.lat != null).length;
   const unlocated = data.hops.filter(h => h.lat == null);
   RM('rm-res-counts').textContent =
-    `${data.hops.length} hops, ${drawn} placed, ${unlocated.length} not placed`;
+    `${rmCount(data.hops.length, 'hop')}, ${drawn} placed, ${unlocated.length} not placed`;
 
   RM('rm-unlocated').innerHTML = unlocated.length ? unlocated.map(h => `
     <div class="border-l-2 border-red-800 pl-2">

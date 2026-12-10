@@ -523,6 +523,8 @@ function feDecorateContainer(conf, el) {
     }
     for (const card of Array.from(el.children)) {
       if (card === bar || card.hasAttribute('data-fe-pin-bar')) continue;
+      // a notice inside a result (for example the Route Map database note) is not a result card
+      if (card.hasAttribute('data-fe-no-pin')) continue;
       const cls = card.className || '';
       if (typeof cls !== 'string' || !/\brounded\b/.test(cls) || !/(bg-gray-900|border)/.test(cls)) continue;
       if (card.querySelector(':scope > [data-fe-card-pin]')) continue;

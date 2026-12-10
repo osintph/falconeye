@@ -49,12 +49,12 @@ from datetime import datetime, timezone, timedelta
 import httpx
 
 from app.config import DB_PATH
+from app import ripestat as ripestat_api
 from app.ip_sources.base import FETCH_TIMEOUT, USER_AGENT
 from app.utils.logsafe import tag
 
 log = logging.getLogger("falconeye.ip.asn_intel")
 
-RIPESTAT_BASE = "https://stat.ripe.net/data"
 CACHE_TTL_HOURS = 24
 PREFIX_SERVER_CAP = 10_000   # safety valve on payload size; Cloudflare alone announces ~5,300
 NEIGHBOUR_TOP_N = 15          # per bucket, for the expand-to-load routing view
@@ -108,8 +108,8 @@ def _store_cache(db: sqlite3.Connection, key: str, data: dict) -> None:
 async def _ripe_get(client: httpx.AsyncClient, call: str, resource: str) -> dict | None:
     try:
         r = await client.get(
-            f"{RIPESTAT_BASE}/{call}/data.json",
-            params={"resource": resource},
+            ripestat_api.url(call),
+            params=ripestat_api.params(resource),
             timeout=FETCH_TIMEOUT,
             headers={"User-Agent": USER_AGENT},
         )

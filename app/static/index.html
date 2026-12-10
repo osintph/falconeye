@@ -80,7 +80,7 @@
     "license": "https://www.gnu.org/licenses/agpl-3.0.html",
     "author": { "@type": "Organization", "name": "{{OPERATOR_NAME}}", "url": "{{OPERATOR_URL}}" },
     "publisher": { "@type": "Organization", "name": "{{OPERATOR_NAME}}", "url": "{{OPERATOR_URL}}" },
-    "softwareVersion": "3.42.0",
+    "softwareVersion": "3.42.1",
     "featureList": [
       "Counterparty Check, is the organisation behind an email domain consistent with what it claims: registration, archive history, mail, website, identity strings and identity collisions, with a deterministic verdict",
       "Case File, pin results from every tab with SHA-256 hashes, RFC 3161 time-stamps, a pivot graph, and .fecase export verifiable offline with openssl",
@@ -156,7 +156,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
   <!-- topojson-client vendored locally (self-hosted, no CDN) for the Ransomware Watch world map -->
   <script src="/static/lib/topojson-client.min.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=3.42.0" />
+  <link rel="stylesheet" href="/static/style.css?v=3.42.1" />
 </head>
 <body class="bg-gray-950 text-gray-100 min-h-screen font-mono flex flex-col">
 
@@ -1525,7 +1525,7 @@
       </div>
     </div>
 
-    <p id="rm-db-note" class="hidden mb-3 text-xs text-yellow-300 bg-yellow-950 border border-yellow-800 rounded px-3 py-2"></p>
+    <p id="rm-db-note" data-fe-no-pin class="hidden mb-3 text-xs text-yellow-300 bg-yellow-950 border border-yellow-800 rounded px-3 py-2"></p>
 
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
       <div class="lg:col-span-2">
@@ -1588,7 +1588,7 @@
     </div>
 
     <div class="bg-gray-900 border border-gray-800 rounded p-3 mb-4">
-      <div class="text-xs text-gray-500 uppercase tracking-wider mb-2">RTT per hop and the physics floor</div>
+      <h3 class="text-xs text-gray-500 uppercase tracking-wider mb-2 font-normal">RTT per hop and the physics floor</h3>
       <div id="rm-rtt"></div>
       <div class="flex flex-wrap gap-x-5 gap-y-1 mt-2 text-[11px] text-gray-500">
         <span class="flex items-center gap-1"><svg width="22" height="8" aria-hidden="true"><line x1="0" y1="4" x2="22" y2="4" stroke="#fbbf24" stroke-width="2"/></svg>measured minimum RTT</span>
@@ -1598,8 +1598,10 @@
       <p class="text-[11px] text-gray-600 mt-1 max-w-3xl">A placement below its floor would break physics, so the engine never keeps one. A hop far above its floor spent the extra time somewhere other than in a straight line: queues, a longer cable path, or a slow reply from the router itself.</p>
     </div>
 
-    <div id="rm-hop-detail" class="bg-gray-900 border border-gray-800 rounded p-3 mb-4 text-xs" aria-live="polite">
-      <p class="text-gray-600">Click a hop in the table or on the map to see where it was placed and why.</p>
+    <div class="bg-gray-900 border border-gray-800 rounded p-3 mb-4 text-xs">
+      <div id="rm-hop-detail" aria-live="polite">
+        <p class="text-gray-600">Click a hop in the table or on the map to see where it was placed and why.</p>
+      </div>
     </div>
 
     <div class="bg-gray-900 border border-gray-800 rounded overflow-x-auto">
@@ -1626,7 +1628,8 @@
       Hoiho ruleset, <span class="src-site-code">site-code</span> is the carrier's own site code in
       the hostname, <span class="src-ip-db">ip-db</span> is an IP geolocation database: tagged DB-IP
       when the DB-IP Lite City copy on this server answered, RIPEstat when it did not know the address
-      and RIPEstat was asked instead,
+      and RIPEstat was asked instead (a RIPEstat request carries the identifier falconeye and
+      nothing about you),
       <span class="src-anycast">anycast</span> is a destination that answered faster than its
       registered place allows, drawn at the largest city its round trip reaches,
       <span class="src-neighbours">neighbours</span> is a hop no source placed, inferred from the two
@@ -1763,7 +1766,7 @@
       <a href="https://rdap.org/" target="_blank" rel="noopener noreferrer" class="data-source" title="rdap.org, Universal RDAP proxy">RDAP.org</a>
       <a href="https://crt.sh/" target="_blank" rel="noopener noreferrer" class="data-source" title="crt.sh, Certificate Transparency search">crt.sh</a>
       <a href="https://sslmate.com/certspotter/" target="_blank" rel="noopener noreferrer" class="data-source" title="Cert Spotter by SSLMate">Cert Spotter</a>
-      <a href="https://stat.ripe.net/" target="_blank" rel="noopener noreferrer" class="data-source" title="RIPEstat, ASN and routing data">RIPEstat</a>
+      <a href="https://stat.ripe.net/" target="_blank" rel="noopener noreferrer" class="data-source" title="RIPEstat, ASN and routing data. Requests carry the identifier falconeye and nothing about the visitor.">RIPEstat</a>
       <a href="https://atlas.ripe.net/" target="_blank" rel="noopener noreferrer" class="data-source" title="RIPE Atlas, traceroute measurements from probes worldwide">RIPE Atlas</a>
       <a href="https://api.hoiho.caida.org/" target="_blank" rel="noopener noreferrer" class="data-source" title="CAIDA Hoiho, router hostname geolocation">CAIDA Hoiho</a>
       <a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer" class="data-source" title="GeoNames city list, CC BY 4.0">GeoNames</a>
@@ -1994,6 +1997,8 @@
               </tbody>
             </table>
 
+            <p class="mt-3"><strong class="text-gray-200">RIPEstat is told it is FalconEye, nothing about you.</strong> Every request FalconEye sends to RIPEstat (IP Reputation, Domain Intelligence, Counterparty Check, Email Header, Attack Surface, Phishing Hunt and Route Map) goes from this server, never from your browser, and carries the identifier <code class="text-amber-300">sourceapp=falconeye</code>, which RIPE NCC asks each project to send. It carries no cookie, account or browser detail of yours: only the IP address, prefix or AS number being looked up. Two of those lookups are of your own IP address, and neither is stored: the Route Map origin picker's city suggestion, when the database on this server does not cover your address, and, when you start a Route Map trace, your network's AS number, used to choose a RIPE Atlas probe on your network.</p>
+
             <p class="mt-3">The two DB-IP Lite databases (City and ASN, CC BY 4.0, <a href="https://db-ip.com" class="text-amber-400 hover:text-amber-300" target="_blank" rel="noopener noreferrer">IP Geolocation by DB-IP</a>; part of the data is from <a href="https://www.geonames.org" class="text-amber-400 hover:text-amber-300" target="_blank" rel="noopener noreferrer">GeoNames</a>, CC BY 3.0) are downloaded by this server from db-ip.com once a month. Nothing about you or your traces is sent with that download.</p>
 
             <p class="mt-3">The Route Map tab asks your browser for your location, through the browser's own permission popup, so the map can start where you are and so a nearby Atlas probe can be chosen. Your coordinates are rounded to about 10 km <em>in your browser</em> before they are sent, are used only to render that one result, are never written to our database, and are never passed to RIPE Atlas. They are held with a pending upload or trace for up to 10 minutes and travel only inside request bodies, never in a request address, so they do not appear in the server's request logs. Declining is fine: you pick a city instead, from a list bundled with FalconEye that needs no request at all. Your rounded location or chosen city is remembered in your own browser's local storage.</p>
@@ -2144,8 +2149,8 @@
 
   <script src="/static/lib/jspdf.umd.min.js"></script>
   <script src="/static/lib/jszip.min.js"></script>
-  <script src="/static/app.js?v=3.42.0"></script>
-  <script src="/static/casefile.js?v=3.42.0"></script>
-  <script src="/static/counterparty.js?v=3.42.0"></script>
+  <script src="/static/app.js?v=3.42.1"></script>
+  <script src="/static/casefile.js?v=3.42.1"></script>
+  <script src="/static/counterparty.js?v=3.42.1"></script>
 </body>
 </html>

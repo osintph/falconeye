@@ -5,6 +5,64 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [3.42.1] - 2026-12-11
+
+RIPEstat requests identify FalconEye, two Route Map wording and Case File
+fixes. No new RIPEstat call, setting, package or script step.
+
+### Changed
+
+- **Every RIPEstat request carries `sourceapp=falconeye`.** RIPE NCC (Support
+  ticket answered 11 Dec 2026) allows non-commercial use of RIPEstat data in
+  FalconEye and asked for one `sourceapp` value per project. Up to 3.42.0 only
+  the Domain Intel and Counterparty Check calls sent it; IP Reputation (network
+  info, AS overview, geolocation, announced prefixes, neighbours), Email Header
+  relay enrichment, Attack Surface and Phishing Hunt (through the ASN lookup) and
+  the Route Map (the fallback hop geolocation through routemap-engine, the
+  origin picker's suggestion and the probe-selection AS lookup) did not. All of
+  them now build their requests through `app/ripestat.py`, the one module that
+  spells out a RIPEstat URL. routemap-engine 0.10.0 already accepts `sourceapp`,
+  so the Route Map passes it to the engine; nothing waits for engine 0.11.0.
+- **Privacy policy and tab text.** A new paragraph under "Third parties" says
+  that every RIPEstat request goes from the server with the identifier
+  `falconeye` and nothing about the visitor beyond the address, prefix or AS
+  number looked up, and names the two lookups that are of the visitor's own
+  address (the origin picker's suggestion when the database on the server does
+  not cover it, and the AS number used to choose an Atlas probe). The Route Map
+  source help and the RIPEstat data-source link say the same in short.
+- **IP Reputation and Domain Intel logic versions move to 2.** The results are
+  unchanged; the cache guard asks for a bump on any change to the files it
+  hashes, so a result cached by 3.42.0 is fetched again once.
+
+### Fixed
+
+- **Route Map legend: "1 markers".** Counts in the legend and the result header
+  now use the singular for one ("1 marker", "1 hop").
+- **Route Map hop details lost its "Pin to case" control** as soon as a hop was
+  selected, because the renderer emptied the card that Case File had added the
+  control to. The card now wraps the element the renderer fills, so the control
+  stays, as on the RTT card and the other cards. The RTT card and the hop
+  details name themselves in a pin ("RTT per hop and the physics floor",
+  "Hop 13"). The DB-IP notice above the map is a notice, not a result, and no
+  longer gets a pin row (Case File honours a new `data-fe-no-pin` attribute).
+
+### Tests
+
+- `tests/unit/test_ripestat_sourceapp.py` (14): no module but `app/ripestat.py`
+  builds a RIPEstat data URL; every engine call that can reach RIPEstat is
+  handed `sourceapp`; every tool path that reaches RIPEstat runs against a
+  recording transport (the engine's own client included) and each request must
+  carry `sourceapp=falconeye` and only the resource besides. Shown failing on
+  the 3.42.0 code (8 of 14).
+- `tests/unit/test_routemap_cards.py` (5): the count wording under Node; no
+  card Case File decorates is emptied by its renderer (an HTML parser walks the
+  direct children of the result); headings for the pin; the notice opt-out.
+  Shown failing on the 3.42.0 code (all 5).
+- Baselines: macOS 2640 passed, 13 skipped. Ubuntu 24.04 2625 passed, 28
+  skipped, which is the measured 3.42.0 figure plus 20 (the 19 new tests and
+  the dash check's case for the new module), not
+  measured again on a VM: this release changes no script, package or setting.
+
 ## [3.42.0] - 2026-12-10
 
 The Route Map places hops to a city from a copy of DB-IP Lite kept on the

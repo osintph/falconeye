@@ -14,6 +14,7 @@ from slowapi import Limiter
 
 from app.config import ABUSECH_AUTH_KEY, DB_PATH, GREYNOISE_API_KEY, OPERATOR_CONTACT_UA
 from app.database import get_db
+from app import ripestat as ripestat_api
 from app.ip_sources import reputation, asn_intel
 from app.logic_versions import IP_INTEL_LOGIC_VERSION
 from app.utils import abusech, cache
@@ -245,8 +246,8 @@ async def fetch_greynoise(client: httpx.AsyncClient, ip: str) -> dict | None:
 async def fetch_ripestat(client: httpx.AsyncClient, ip: str) -> dict | None:
     try:
         r = await client.get(
-            "https://stat.ripe.net/data/network-info/data.json",
-            params={"resource": ip},
+            ripestat_api.url("network-info"),
+            params=ripestat_api.params(ip),
             timeout=FETCH_TIMEOUT,
             headers={"User-Agent": USER_AGENT},
         )
@@ -260,8 +261,8 @@ async def fetch_ripestat(client: httpx.AsyncClient, ip: str) -> dict | None:
 
         if asns:
             asn_r = await client.get(
-                "https://stat.ripe.net/data/as-overview/data.json",
-                params={"resource": f"AS{asns[0]}"},
+                ripestat_api.url("as-overview"),
+                params=ripestat_api.params(f"AS{asns[0]}"),
                 timeout=FETCH_TIMEOUT,
                 headers={"User-Agent": USER_AGENT},
             )
@@ -270,8 +271,8 @@ async def fetch_ripestat(client: httpx.AsyncClient, ip: str) -> dict | None:
                 result["asn_holder"] = asn_data.get("holder")
 
         geo_r = await client.get(
-            "https://stat.ripe.net/data/maxmind-geo-lite/data.json",
-            params={"resource": ip},
+            ripestat_api.url("maxmind-geo-lite"),
+            params=ripestat_api.params(ip),
             timeout=FETCH_TIMEOUT,
             headers={"User-Agent": USER_AGENT},
         )

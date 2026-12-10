@@ -19,7 +19,11 @@ History
   IP_INTEL_LOGIC_VERSION      1  v3.40.3 (first versioned key; rows from 3.40.2
                                  and earlier carry no prefix and are never read)
   DOMAIN_INTEL_LOGIC_VERSION  1  v3.40.3 (same)
+  IP_INTEL_LOGIC_VERSION      2  v3.42.1 (RIPEstat requests carry sourceapp;
+                                 the result is unchanged, the guard asks for a
+                                 bump on any change to the files it hashes)
+  DOMAIN_INTEL_LOGIC_VERSION  2  v3.42.1 (same)
 """
 
-IP_INTEL_LOGIC_VERSION = 1
-DOMAIN_INTEL_LOGIC_VERSION = 1
+IP_INTEL_LOGIC_VERSION = 2
+DOMAIN_INTEL_LOGIC_VERSION = 2

@@ -16,6 +16,7 @@ from slowapi import Limiter
 
 from app.config import DB_PATH, OPERATOR_CONTACT_UA
 from app.database import get_db
+from app import ripestat as ripestat_api
 from app.hudsonrock import client as hudsonrock
 from app.logic_versions import DOMAIN_INTEL_LOGIC_VERSION
 from app.utils import cache
@@ -615,7 +616,6 @@ def _normalize_google_ct(fallback: dict, domain: str) -> dict:
 # on 3.40.1 lost RIPEstat to an exception with an empty message, which is how an
 # httpx timeout prints, against a measured answer time of about half a second. Our use stays far inside the concurrency limit (at most
 # two RIPEstat requests in flight per lookup).
-RIPESTAT_SOURCEAPP = "falconeye"
 RIPESTAT_RETRY_DELAY = 1.5
 _RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 
@@ -623,8 +623,8 @@ _RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 async def ripestat_get(client: httpx.AsyncClient, endpoint: str, resource: str,
                        *, delay: float | None = None) -> httpx.Response | None:
     """GET one RIPEstat data call, with one retry. None when both attempts fail."""
-    url = f"https://stat.ripe.net/data/{endpoint}/data.json"
-    params = {"resource": resource, "sourceapp": RIPESTAT_SOURCEAPP}
+    url = ripestat_api.url(endpoint)
+    params = ripestat_api.params(resource)
     headers = {"User-Agent": f"FalconEye/3.0 ({OPERATOR_CONTACT_UA})"}
     last = ""
     for attempt in (1, 2):

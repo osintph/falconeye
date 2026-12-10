@@ -123,6 +123,14 @@ Every string is returned as plain JSON text; a client that renders it as HTML
 must escape it, as the web tab does. No RIPEstat call was added: the AS path and
 countries come from the offline files and the engine.
 
+**RIPEstat identifier (v3.42.1).** The tools that reach RIPEstat
+(`ip_reputation`, `domain_intel`, `counterparty_check`, `email_header_analyze`,
+`asm_discover`, `phishing_hunt` and `route_map`) send `sourceapp=falconeye` with
+every RIPEstat request, from the server, with nothing about the MCP client
+beyond the address, prefix or AS number being looked up. No tool's input or
+output changed. The `ip_reputation` and `domain_intel` cache keys move to logic
+version 2, so a result cached by 3.42.0 is fetched again once.
+
 **What `asm_discover` leaves behind (v3.39.0).** It runs through the normal job
 row (an operator scan with credentials, an owner scan with a grant), so once it finishes the `asm_scans` row and the audit
 row hold the domain only as HMAC-SHA256 under `FE_HASH_KEY`, as for a scan from

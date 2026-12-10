@@ -33,6 +33,7 @@ from app.config import (
     REGEX_MAX_BODY_BYTES,
 )
 from app.utils import cache
+from app import ripestat as ripestat_api
 from app.holehe import client as holehe
 from app.hudsonrock import client as hudsonrock
 from app.utils.client_ip import get_client_ip
@@ -467,8 +468,8 @@ async def _enrich_ip(ip: str) -> dict[str, Any]:
     async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
         try:
             r = await client.get(
-                "https://stat.ripe.net/data/network-info/data.json",
-                params={"resource": ip},
+                ripestat_api.url("network-info"),
+                params=ripestat_api.params(ip),
             )
             if r.status_code == 200:
                 asns = r.json().get("data", {}).get("asns", [])
@@ -477,8 +478,8 @@ async def _enrich_ip(ip: str) -> dict[str, Any]:
             pass
         try:
             r = await client.get(
-                "https://stat.ripe.net/data/maxmind-geo-lite/data.json",
-                params={"resource": ip},
+                ripestat_api.url("maxmind-geo-lite"),
+                params=ripestat_api.params(ip),
             )
             if r.status_code == 200:
                 loc = r.json().get("data", {}).get("located_resources", [])

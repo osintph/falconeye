@@ -1696,14 +1696,36 @@ After an upgrade that changes the verdict logic nothing needs flushing: the
 release bumps `COUNTERPARTY_LOGIC_VERSION`, which is part of the key (see
 "Standard release sequence"). v3.40.1 predates this and was flushed by hand once.
 
-RIPEstat (v3.40.2): requests carry `sourceapp=falconeye` and a data call is
-retried once after 1.5 s on a timeout, connection error, 429 or 5xx. RIPEstat's
-documented limits are 8 concurrent requests per IP and registration above 1000
-requests a day; to see how often it is retried or fails:
+RIPEstat (v3.40.2): a Counterparty and Domain Intel data call is retried once
+after 1.5 s on a timeout, connection error, 429 or 5xx. RIPEstat's documented
+limits are 8 concurrent requests per IP and registration above 1000 requests a
+day (this instance is registered through the RIPE NCC ticket of 11 Dec 2026, see
+"RIPEstat identifier" below); to see how often it is retried or fails:
 
 ```bash
 sudo journalctl -u falconeye --since "1 day ago" | grep -c "RIPEstat .* retrying once"
 sudo journalctl -u falconeye --since "1 day ago" | grep "RIPEstat .* failed twice"
+```
+
+### RIPEstat identifier (v3.42.1)
+
+Every request FalconEye sends to the RIPEstat Data API carries
+`sourceapp=falconeye`: IP Reputation, Domain Intelligence, Counterparty Check,
+Email Header, Attack Surface, Phishing Hunt and the Route Map (the fallback hop
+geolocation through routemap-engine, the origin picker's suggestion and the
+probe-selection AS lookup). RIPE NCC (Support ticket answered 11 Dec 2026)
+allows non-commercial use of RIPEstat data in FalconEye, asked for one
+`sourceapp` value per project, and asks to be contacted before any commercial
+use. The value is fixed in `app/ripestat.py`, the only module that builds a
+RIPEstat URL, and is not a setting. `tests/unit/test_ripestat_sourceapp.py`
+fails if any other module spells out a RIPEstat data URL, and records every
+request each tool sends to check the identifier.
+
+To print the URL and query the server builds (nothing is sent):
+
+```bash
+cd /opt/falconeye/app_src && /opt/falconeye/venv/bin/python -c \
+  "from app import ripestat; print(ripestat.url('network-info'), ripestat.params('192.0.2.1'))"
 ```
 
 ## Case File (v3.40.0)
