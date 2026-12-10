@@ -626,6 +626,56 @@ fe_install_nrd() {
     [[ "$DRY_RUN" == "true" ]] || fe_ok "NRD feed timer installed and enabled"
 }
 
+# The Route Map's offline IP databases (v3.42.0): DB-IP Lite City and ASN, CC BY 4.0.
+# On by default. The service and its monthly timer ship in deploy/; the service is
+# also run once here, so a fresh install or an upgrade has the files at once. The
+# fetcher creates ROUTEMAP_DBIP_DIR, checks every file before installing it and
+# keeps the old one when a download fails. A failure here is a warning, never a
+# failed upgrade: the tab places hops through RIPEstat until a file is installed.
+# With ROUTEMAP_DBIP_ENABLED=false the timer is disabled and nothing is fetched.
+fe_install_dbip() {
+    local svc_src="$FE_APP_SRC/deploy/falconeye-dbip.service"
+    local tmr_src="$FE_APP_SRC/deploy/falconeye-dbip.timer"
+    local svc_dest="/etc/systemd/system/falconeye-dbip.service"
+    local tmr_dest="/etc/systemd/system/falconeye-dbip.timer"
+
+    if grep -qE '^[[:space:]]*ROUTEMAP_DBIP_ENABLED=["'"'"']?false' "$FE_ENV_FILE" 2>/dev/null; then
+        fe_say "DB-IP databases disabled (ROUTEMAP_DBIP_ENABLED=false), disabling their timer"
+        fe_run systemctl disable --now falconeye-dbip.timer 2>/dev/null || true
+        return 0
+    fi
+    if [[ ! -f "$svc_src" || ! -f "$tmr_src" ]]; then
+        fe_warn "DB-IP unit files missing in deploy/, skipping"
+        return 0
+    fi
+
+    local changed=false
+    local src dest name
+    for pair in "$svc_src|$svc_dest|falconeye-dbip.service" "$tmr_src|$tmr_dest|falconeye-dbip.timer"; do
+        IFS='|' read -r src dest name <<< "$pair"
+        if [[ -f "$dest" ]] && cmp -s "$src" "$dest"; then
+            continue
+        fi
+        fe_run cp "$src" "$dest"
+        changed=true
+        fe_say "DB-IP file updated: $name"
+    done
+    if [[ "$changed" == "true" ]]; then
+        fe_run systemctl daemon-reload
+    fi
+    fe_run systemctl enable --now falconeye-dbip.timer
+    [[ "$DRY_RUN" == "true" ]] && return 0
+    fe_say "downloading and checking the DB-IP Lite databases (about 65 MB, skipped when current)"
+    if systemctl start falconeye-dbip.service; then
+        fe_ok "DB-IP databases current; monthly timer enabled"
+    else
+        fe_warn "DB-IP download or check failed; the installed files (if any) stay in use and the"
+        fe_warn "Route Map places hops through RIPEstat until a file is installed. Retry with:"
+        fe_warn "  sudo systemctl start falconeye-dbip.service"
+    fi
+    journalctl -u falconeye-dbip.service -n 6 -o cat --no-pager 2>/dev/null | sed 's/^/    /' || true
+}
+
 fe_cf_refresh_disabled() {
     grep -qE '^[[:space:]]*CLOUDFLARE_IPS_REFRESH=["'"'"']?false' "$FE_ENV_FILE" 2>/dev/null
 }
@@ -1071,6 +1121,8 @@ fe_baseline_release_actions() {
 # Deliberately NOT persisted, because each is a cache the box rebuilds on its own:
 #   HUNT_NRD_DIR (/opt/falconeye/data/nrd)   repopulated by the daily NRD timer
 #   ASM_PDF_DIR  (/opt/falconeye/data/asm_pdfs) one-time result PDFs, purged on a TTL
+#   ROUTEMAP_DBIP_DIR (/opt/falconeye/data/dbip) the DB-IP Lite files, downloaded
+#                monthly by falconeye-dbip.timer and again by any upgrade
 #
 # "essential" means losing it loses something that cannot be recreated from this
 # repository plus a working afternoon. "convenience" means it can be rebuilt, at

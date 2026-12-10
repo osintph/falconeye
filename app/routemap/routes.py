@@ -39,7 +39,7 @@ from slowapi import Limiter
 from app.config import (ATLAS_PER_DAY, HTTPX_TIMEOUT, OPERATOR_CONTACT_UA,
                         ROUTEMAP_ANALYSES_PER_DAY, ROUTEMAP_MAX_UPLOAD_BYTES,
                         ROUTEMAP_TOKENS_PER_DAY, ROUTEMAP_TOKEN_TTL_SECONDS)
-from app.routemap import atlas, cities, geo, hoiho, sitecodes, tokens
+from app.routemap import atlas, cities, dbip, enrich, geo, hoiho, sitecodes, tokens
 from app.routemap.parse import MAX_TRACE_BYTES, TraceParseError
 from app.utils import rate_limit
 from app.utils.client_ip import get_client_ip, get_client_ip_key
@@ -110,7 +110,7 @@ async def _analyse(trace_text: str, origin: tuple[float, float] | None,
         route = await engine_analyse(trace_text, origin, sources=geo.sources())
     except TraceParseError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    body = route.to_dict()
+    body = enrich.enrich(route.to_dict())
     if extra:
         body.update(extra)
     log.info("event=routemap_analyze parser=%s hops=%d placed=%d",
@@ -196,6 +196,10 @@ async def capabilities():
         "upload_enabled": upload_ok,
         "upload_store": tokens.store_kind(),
         "site_code_count": sitecodes.count(),
+        # The DB-IP months in use, or None: the tab says when placements fall
+        # back to RIPEstat because the City file is not installed.
+        "databases": dbip.status(),
+        "attribution": dbip.attribution(),
         "token_ttl_seconds": ROUTEMAP_TOKEN_TTL_SECONDS,
     }
 
@@ -225,7 +229,9 @@ async def origin_guess(request: Request):
     except ValueError:
         return {"available": False}
 
-    records = await geo.ip_geolocate([client_ip])
+    # DB-IP Lite City on this server first; RIPEstat only when it does not know
+    # the address (v3.42.0), the same two tiers as a hop.
+    records = await geo.ip_db()([client_ip])
     record = records.get(client_ip)
     if not record:
         log.info("event=routemap_origin_guess ip=%s result=none", tag(client_ip))
@@ -272,7 +278,9 @@ async def _client_network(client_ip: str) -> tuple[int | None, str | None]:
     except Exception as exc:
         log.warning("network-info lookup failed for %s: %s", tag(client_ip), exc)
 
-    records = await geo.ip_geolocate([client_ip])
+    # DB-IP Lite City on this server first; RIPEstat only when it does not know
+    # the address (v3.42.0), the same two tiers as a hop.
+    records = await geo.ip_db()([client_ip])
     record = records.get(client_ip)
     if record:
         country = record.get("cc")

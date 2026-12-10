@@ -80,7 +80,7 @@
     "license": "https://www.gnu.org/licenses/agpl-3.0.html",
     "author": { "@type": "Organization", "name": "{{OPERATOR_NAME}}", "url": "{{OPERATOR_URL}}" },
     "publisher": { "@type": "Organization", "name": "{{OPERATOR_NAME}}", "url": "{{OPERATOR_URL}}" },
-    "softwareVersion": "3.41.0",
+    "softwareVersion": "3.42.0",
     "featureList": [
       "Counterparty Check, is the organisation behind an email domain consistent with what it claims: registration, archive history, mail, website, identity strings and identity collisions, with a deterministic verdict",
       "Case File, pin results from every tab with SHA-256 hashes, RFC 3161 time-stamps, a pivot graph, and .fecase export verifiable offline with openssl",
@@ -156,7 +156,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
   <!-- topojson-client vendored locally (self-hosted, no CDN) for the Ransomware Watch world map -->
   <script src="/static/lib/topojson-client.min.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=3.41.0" />
+  <link rel="stylesheet" href="/static/style.css?v=3.42.0" />
 </head>
 <body class="bg-gray-950 text-gray-100 min-h-screen font-mono flex flex-col">
 
@@ -1434,7 +1434,9 @@
     Enter a domain, website or IP. FalconEye traces the route from a RIPE Atlas probe on your
     network near you and draws the real path on a map. Hops are placed from the router's own
     hostname first, IP geolocation only as a fallback, and every placement is checked against the
-    speed of light.
+    speed of light. IP geolocation uses a copy of the DB-IP Lite database kept on this server, so most
+    hop addresses never leave it; the result adds the AS path, the countries crossed, an RTT chart
+    against the physics floor, a globe view and the reasoning behind every hop.
   </p>
 
   <!-- ====================== TARGET ====================== -->
@@ -1523,10 +1525,16 @@
       </div>
     </div>
 
+    <p id="rm-db-note" class="hidden mb-3 text-xs text-yellow-300 bg-yellow-950 border border-yellow-800 rounded px-3 py-2"></p>
+
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
       <div class="lg:col-span-2">
         <div class="relative">
           <div id="rm-map-container" class="bg-gray-900 border border-gray-800 rounded relative overflow-hidden"></div>
+          <div class="absolute top-2 left-2 flex rounded border border-gray-700 overflow-hidden text-[10px] uppercase tracking-wider" role="group" aria-label="Map projection">
+            <button id="rm-view-flat" aria-pressed="true" class="px-2 h-7 bg-gray-900/90 text-amber-400">Flat</button>
+            <button id="rm-view-globe" aria-pressed="false" class="px-2 h-7 bg-gray-900/90 text-gray-400 border-l border-gray-700 hover:text-white">Globe</button>
+          </div>
           <div class="absolute top-2 right-2 flex flex-col gap-1">
             <button id="rm-zoom-in" title="Zoom in" aria-label="Zoom in"
               class="w-7 h-7 flex items-center justify-center rounded bg-gray-900/90 border border-gray-700 text-gray-200 hover:bg-gray-800 text-sm font-bold">+</button>
@@ -1537,11 +1545,37 @@
             <button id="rm-zoom-reset" title="Reset the view" aria-label="Reset view"
               class="px-2 h-7 flex items-center justify-center rounded bg-gray-900/90 border border-gray-700 text-gray-200 hover:bg-gray-800 text-[10px] uppercase tracking-wider">Reset</button>
           </div>
-          <p class="text-[10px] text-gray-600 mt-1">Scroll or pinch to zoom, drag to pan. Exports always cover the whole route, whatever is on screen.</p>
+          <p id="rm-map-hint" class="text-[10px] text-gray-600 mt-1">Scroll or pinch to zoom, drag to pan. Exports always cover the whole route on the flat map, whatever is on screen.</p>
         </div>
         <div id="rm-map-legend" class="flex flex-wrap items-center gap-3 mt-2 text-[11px] text-gray-500"></div>
+        <p id="rm-attrib" class="hidden mt-1 text-[10px] text-gray-600">
+          <a href="https://db-ip.com" target="_blank" rel="noopener noreferrer" class="underline hover:text-gray-400">IP Geolocation by DB-IP</a>
+          (CC BY 4.0<span id="rm-attrib-months"></span>). Includes data from
+          <a href="https://www.geonames.org" target="_blank" rel="noopener noreferrer" class="underline hover:text-gray-400">GeoNames</a> (CC BY 3.0).
+        </p>
       </div>
       <div class="space-y-3">
+        <div class="bg-gray-900 border border-gray-800 rounded p-3">
+          <div class="text-xs text-gray-500 uppercase tracking-wider mb-2">Route summary</div>
+          <div class="space-y-3 text-xs">
+            <div>
+              <div class="text-[10px] text-gray-600 uppercase tracking-wider mb-1">AS path</div>
+              <div id="rm-sum-aspath" class="flex flex-wrap items-center gap-1"></div>
+            </div>
+            <div>
+              <div class="text-[10px] text-gray-600 uppercase tracking-wider mb-1">Countries transited</div>
+              <div id="rm-sum-countries" class="flex flex-wrap items-center gap-1"></div>
+            </div>
+            <div>
+              <div class="text-[10px] text-gray-600 uppercase tracking-wider mb-1">Loss</div>
+              <div id="rm-sum-loss" class="text-gray-300 border-l-2 border-yellow-700 pl-2"></div>
+            </div>
+            <div id="rm-sum-anycast-wrap" class="hidden">
+              <div class="text-[10px] text-gray-600 uppercase tracking-wider mb-1">Anycast</div>
+              <div id="rm-sum-anycast" class="text-gray-300"></div>
+            </div>
+          </div>
+        </div>
         <div class="bg-gray-900 border border-gray-800 rounded p-3">
           <div class="text-xs text-gray-500 uppercase tracking-wider mb-2">Hops not drawn</div>
           <div id="rm-unlocated" class="space-y-2 text-xs max-h-48 overflow-y-auto"></div>
@@ -1551,6 +1585,21 @@
           <div id="rm-annotations" class="space-y-2 text-xs max-h-64 overflow-y-auto"></div>
         </div>
       </div>
+    </div>
+
+    <div class="bg-gray-900 border border-gray-800 rounded p-3 mb-4">
+      <div class="text-xs text-gray-500 uppercase tracking-wider mb-2">RTT per hop and the physics floor</div>
+      <div id="rm-rtt"></div>
+      <div class="flex flex-wrap gap-x-5 gap-y-1 mt-2 text-[11px] text-gray-500">
+        <span class="flex items-center gap-1"><svg width="22" height="8" aria-hidden="true"><line x1="0" y1="4" x2="22" y2="4" stroke="#fbbf24" stroke-width="2"/></svg>measured minimum RTT</span>
+        <span class="flex items-center gap-1"><svg width="22" height="8" aria-hidden="true"><line x1="0" y1="4" x2="22" y2="4" stroke="#9ca3af" stroke-width="1.5" stroke-dasharray="4 3"/></svg>lowest RTT the placement allows (100 km per ms of round trip)</span>
+        <span class="flex items-center gap-1"><svg width="22" height="8" aria-hidden="true"><line x1="0" y1="4" x2="22" y2="4" stroke="#6b7280" stroke-width="1" stroke-dasharray="1 3"/></svg>hops that did not answer</span>
+      </div>
+      <p class="text-[11px] text-gray-600 mt-1 max-w-3xl">A placement below its floor would break physics, so the engine never keeps one. A hop far above its floor spent the extra time somewhere other than in a straight line: queues, a longer cable path, or a slow reply from the router itself.</p>
+    </div>
+
+    <div id="rm-hop-detail" class="bg-gray-900 border border-gray-800 rounded p-3 mb-4 text-xs" aria-live="polite">
+      <p class="text-gray-600">Click a hop in the table or on the map to see where it was placed and why.</p>
     </div>
 
     <div class="bg-gray-900 border border-gray-800 rounded overflow-x-auto">
@@ -1564,6 +1613,7 @@
             <th class="text-right px-3 py-2">Loss</th>
             <th class="text-left px-3 py-2">Location</th>
             <th class="text-left px-3 py-2">Source</th>
+            <th class="text-left px-3 py-2">ASN</th>
             <th class="text-left px-3 py-2">Notes</th>
           </tr>
         </thead>
@@ -1574,7 +1624,9 @@
     <p class="text-[11px] text-gray-600 mt-3 max-w-3xl">
       Source column: <span class="src-hoiho">hoiho</span> is the router hostname decoded by CAIDA's
       Hoiho ruleset, <span class="src-site-code">site-code</span> is the carrier's own site code in
-      the hostname, <span class="src-ip-db">ip-db</span> is an IP geolocation database,
+      the hostname, <span class="src-ip-db">ip-db</span> is an IP geolocation database: tagged DB-IP
+      when the DB-IP Lite City copy on this server answered, RIPEstat when it did not know the address
+      and RIPEstat was asked instead,
       <span class="src-anycast">anycast</span> is a destination that answered faster than its
       registered place allows, drawn at the largest city its round trip reaches,
       <span class="src-neighbours">neighbours</span> is a hop no source placed, inferred from the two
@@ -1715,6 +1767,7 @@
       <a href="https://atlas.ripe.net/" target="_blank" rel="noopener noreferrer" class="data-source" title="RIPE Atlas, traceroute measurements from probes worldwide">RIPE Atlas</a>
       <a href="https://api.hoiho.caida.org/" target="_blank" rel="noopener noreferrer" class="data-source" title="CAIDA Hoiho, router hostname geolocation">CAIDA Hoiho</a>
       <a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer" class="data-source" title="GeoNames city list, CC BY 4.0">GeoNames</a>
+      <a href="https://db-ip.com" target="_blank" rel="noopener noreferrer" class="data-source" title="IP Geolocation by DB-IP: DB-IP Lite City and ASN, CC BY 4.0, kept on this server for the Route Map">IP Geolocation by DB-IP</a>
       <a href="https://www.shodan.io/" target="_blank" rel="noopener noreferrer" class="data-source" title="Shodan InternetDB">Shodan</a>
       <a href="https://www.greynoise.io/" target="_blank" rel="noopener noreferrer" class="data-source" title="GreyNoise Community">GreyNoise</a>
       <a href="https://urlhaus.abuse.ch/" target="_blank" rel="noopener noreferrer" class="data-source" title="URLhaus by abuse.ch">URLhaus</a>
@@ -1915,8 +1968,8 @@
                 </tr>
                 <tr class="border-b border-gray-800">
                   <td class="py-2">Route Map</td>
-                  <td class="py-2 font-mono">hop IP addresses</td>
-                  <td class="py-2">RIPEstat (MaxMind GeoLite view), as the fallback when a hostname cannot place a hop</td>
+                  <td class="py-2 font-mono">hop IP addresses the offline database does not cover</td>
+                  <td class="py-2">RIPEstat (MaxMind GeoLite view). Since v3.42.0 a hop address is first looked up in a copy of the DB-IP Lite City database kept on this server, which sends nothing; RIPEstat is asked only for the addresses that database does not cover, and for every hop address when the database is not installed. The city suggested from your own IP address in the origin picker is found the same way. The AS number and organisation of each hop come from the DB-IP Lite ASN database on this server, which sends nothing either.</td>
                 </tr>
                 <tr class="border-b border-gray-800">
                   <td class="py-2">Route Map &rarr; Trace</td>
@@ -1940,6 +1993,8 @@
                 </tr>
               </tbody>
             </table>
+
+            <p class="mt-3">The two DB-IP Lite databases (City and ASN, CC BY 4.0, <a href="https://db-ip.com" class="text-amber-400 hover:text-amber-300" target="_blank" rel="noopener noreferrer">IP Geolocation by DB-IP</a>; part of the data is from <a href="https://www.geonames.org" class="text-amber-400 hover:text-amber-300" target="_blank" rel="noopener noreferrer">GeoNames</a>, CC BY 3.0) are downloaded by this server from db-ip.com once a month. Nothing about you or your traces is sent with that download.</p>
 
             <p class="mt-3">The Route Map tab asks your browser for your location, through the browser's own permission popup, so the map can start where you are and so a nearby Atlas probe can be chosen. Your coordinates are rounded to about 10 km <em>in your browser</em> before they are sent, are used only to render that one result, are never written to our database, and are never passed to RIPE Atlas. They are held with a pending upload or trace for up to 10 minutes and travel only inside request bodies, never in a request address, so they do not appear in the server's request logs. Declining is fine: you pick a city instead, from a list bundled with FalconEye that needs no request at all. Your rounded location or chosen city is remembered in your own browser's local storage.</p>
 
@@ -2054,7 +2109,7 @@
         <span id="rm-guess-coords" class="text-xs text-gray-500"></span>
         <button id="rm-guess-use" class="ml-auto bg-amber-400 text-gray-950 font-bold px-4 py-1.5 rounded text-xs hover:bg-amber-300">Use this</button>
       </div>
-      <p class="text-[11px] text-gray-600 mt-2">Derived from your IP address at city level for this page only. Not stored and not logged in the clear.</p>
+      <p class="text-[11px] text-gray-600 mt-2">Derived from your IP address at city level for this page only, from the DB-IP Lite database on this server, or from RIPEstat when that database does not cover your address. Not stored and not logged in the clear.</p>
     </div>
 
     <div class="mb-4">
@@ -2089,8 +2144,8 @@
 
   <script src="/static/lib/jspdf.umd.min.js"></script>
   <script src="/static/lib/jszip.min.js"></script>
-  <script src="/static/app.js?v=3.41.0"></script>
-  <script src="/static/casefile.js?v=3.41.0"></script>
-  <script src="/static/counterparty.js?v=3.41.0"></script>
+  <script src="/static/app.js?v=3.42.0"></script>
+  <script src="/static/casefile.js?v=3.42.0"></script>
+  <script src="/static/counterparty.js?v=3.42.0"></script>
 </body>
 </html>

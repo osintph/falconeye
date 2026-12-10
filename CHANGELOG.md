@@ -5,6 +5,162 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [3.42.0] - 2026-12-10
+
+The Route Map places hops to a city from a copy of DB-IP Lite kept on the
+server, and shows what the desktop Route Map app shows for the same trace: the
+AS path, the countries transited, an RTT chart against the physics floor, hop
+details with the reasoning behind each placement, and a globe. RIPEstat is now
+asked only for addresses the offline database does not cover.
+
+### What you must do on upgrade
+
+- **Nothing.** `sudo /opt/falconeye/app_src/scripts/upgrade.sh v3.42.0`
+  reinstalls both venvs (`requirements.txt` changed), installs the new
+  `falconeye-dbip` service and timer, downloads and checks the two DB-IP files
+  (about 65 MB, once), and restarts the service. No migration, no cache flush.
+- **If the DB-IP download fails**, the upgrade prints a warning and finishes;
+  the tab places hops through RIPEstat, as before, until
+  `sudo systemctl start falconeye-dbip.service` succeeds or the timer runs.
+- **An MCP client attached during the upgrade** loses its server process when
+  the MCP venv is reinstalled. Reconnect it.
+
+### New packages, units and settings
+
+- pip: `routemap-engine` 0.9.1 to 0.10.0, now with its `[offline]` extra, and
+  `maxminddb` 3.3.0 (new, Apache-2.0), which reads the DB-IP files. No apt
+  package.
+- systemd: `deploy/falconeye-dbip.service` (oneshot, `python -m
+  app.routemap.dbip_fetch`) and `deploy/falconeye-dbip.timer` (the 3rd of each
+  month, 05:00 UTC plus up to an hour, `Persistent=true`), installed by
+  `fe_install_dbip` from both `provision.sh` and `upgrade.sh`.
+- `.env`: `ROUTEMAP_DBIP_ENABLED` (default `true`), `ROUTEMAP_DBIP_DIR`
+  (default `/opt/falconeye/data/dbip`), `ROUTEMAP_DBIP_MAX_AGE_DAYS` (default
+  `75`). All three are in `.env.example`.
+- New directory `/opt/falconeye/data/dbip`, deliberately not backed up: the
+  files are downloaded again by the timer and by every upgrade.
+
+### Added: Route Map
+
+1. **City-level placement from DB-IP Lite City, on the server.** The engine's
+   own offline reader and its two-tier lookup (`routemap_engine.offline`): the
+   City file first, then RIPEstat (`maxmind-geo-lite`, the call FalconEye
+   already made) only for the addresses the file does not answer, and for every
+   address when no file is installed. An `ip-db` hop's `ip_provider` says which
+   (`dbip` or `ripestat`), and the Source column tags it. The origin picker's
+   city suggestion from the visitor's own IP uses the same two tiers.
+2. **ASNs from DB-IP Lite ASN.** Every public hop carries `asn`, `as_org` and
+   `as_network` (the database range, not the BGP prefix); the hop table has an
+   ASN column.
+3. **Route summary** beside the map: the AS path (`routemap_engine.osint.as_path`),
+   the countries transited (`osint.jurisdictions`, with country-only placements
+   drawn dashed), the loss verdict (`geo.loss_verdict`) and, when the engine
+   placed the destination as anycast, its own sentence. Nothing in the summary
+   is worded by FalconEye.
+4. **RTT per hop and the physics floor**: the measured minimum RTT per hop as a
+   line, and the lowest RTT each placement allows (distance from the origin at
+   100 km per ms of round trip, `rtt_floor_ms`) as a dashed line; silent hops
+   are bridged with a dotted line. In the tab and in the PDF.
+5. **Hop details**: click a hop in the table, on the map or on the chart for
+   its addresses, hostnames, place and coordinates, how it was placed (and by
+   which database), the physics check, the reason when it was not placed, its
+   AS and DB-IP range, and every source asked with why it was accepted or
+   rejected. A Copy button copies it as text. Nothing is fetched on click.
+6. **Globe view**: a Flat / Globe switch over the map (D3 orthographic). Drag
+   to turn it; the zoom buttons scale it, Fit and Reset face the route again.
+   Markers, numbers and colours are the flat map's. Exports stay on the flat
+   map, which shows the whole route at once.
+7. **Exports and Case File.** The JSON export, the Case File pin and the
+   `route_map` MCP result carry the new fields (`as_path`, `countries`, `loss`,
+   `anycast`, `databases`, `attribution`, `sources`, and per hop `asn`,
+   `as_org`, `as_network`, `rtt_floor_ms`); a pin names DB-IP among its
+   sources. The PDF adds the databases used, the route summary, the RTT chart,
+   an ASN column and a Credits section. The PNG adds the credit line under the
+   legend. `docs/mcp.md` lists every field.
+8. **Credits.** "IP Geolocation by DB-IP" linking to https://db-ip.com (the
+   wording DB-IP's licence page gives, CC BY 4.0, checked 10 Dec 2026), and
+   GeoNames (CC BY 3.0), which DB-IP's terms name as a source of its data:
+   under the map, in the PNG, the PDF, the JSON and MCP `attribution`, the
+   data-source footer, the privacy policy and the README.
+
+### The download and its checks
+
+`app/routemap/dbip_fetch.py` tries this month's files, then last month's, and
+skips a month already installed. A file is installed only when every check
+passes: HTTPS to db-ip.com (a redirect elsewhere is refused), at most 250 MB
+packed and 500 MB unpacked, a complete gzip stream with a good CRC, a MaxMind
+DB of type `DBIP-City-Lite` or `DBIP-ASN-Lite`, a build date within
+`ROUTEMAP_DBIP_MAX_AGE_DAYS` and not in the future, and known answers for
+8.8.8.8 and 1.1.1.1 (US and AU from City, AS15169 and AS13335 from ASN). A
+failed check deletes the download and keeps the month already installed. The
+newest two months are kept. The app opens a new month at the next trace, with
+no restart. DB-IP's MD5 and SHA1 are not used: they appear only on its HTML
+download page and do not say which file they cover.
+
+### Fixed
+
+- **The PDF's Notes column was 1 mm wide.** The fixed columns of the hop table
+  took 173 of the page's 174 mm, so every note was set one letter per line and a
+  16-hop report ran to seven pages. The columns are rebalanced and Notes keeps
+  about 26 mm; the same trace now fits on three pages.
+- **The PNG legend labels ran into each other**, and the taller credit bar
+  would have covered a marker at the bottom of the map; the export now leaves
+  room for both.
+
+### Fixed (engine 0.10.0)
+
+- **Every hop that is not placed says why.** At a hop where several routers
+  answered, the engine could clear an IP-database placement and leave the
+  reason empty. On a Manila to heise.de trace, hop 10 (two Plus.line routers)
+  was "not placed" with no reason on 0.9.1 and is placed in Frankfurt on
+  0.10.0. The engine's other 0.10.0 addition (`routemap_engine.domain`) is not
+  used by FalconEye.
+
+### Privacy
+
+- RIPEstat is now asked only for addresses the offline database does not cover.
+  Before v3.42.0 every public hop address was sent to RIPEstat; now most are
+  looked up on the server and never leave it. The city suggestion made from the
+  visitor's own IP address works the same way, and the privacy policy now says
+  so.
+- The only new outbound request is the monthly download from
+  `download.db-ip.com`, which carries the operator User-Agent and nothing about
+  visitors or traces.
+- No new RIPEstat call and no new RIPEstat-derived output were added. RPKI, the
+  RIS view of the destination prefix, BGP updates, abuse contacts, RIR and the
+  anchor-mesh typical latency are not in this release.
+
+### Security
+
+- Every new field is shown as text. The route summary, the RTT chart and the
+  hop details build DOM nodes and set `textContent`; the new hop-table cells go
+  through `escapeHtml` and `escapeAttr`; the PNG and PDF credits are one fixed
+  string. On the server, `as_org` is cut to 200 characters with control
+  characters removed, `as_network` must parse as a network or is dropped, and
+  `asn` must be an integer.
+- `tests/unit/test_routemap_escaping.py` fails if a new renderer assigns
+  `innerHTML`, if a new field reaches the hop table unescaped, or if, under
+  Node, any of five hostile values (a script tag, an attribute breakout, a
+  `javascript:` URL, newlines with markup, 10,000 characters) is written as
+  markup; each check was shown failing on a deliberately broken renderer.
+  `tests/unit/test_routemap_enrich.py` sends the same values through the real
+  `/analyze` route.
+
+### Tests
+
+- New: `test_routemap_dbip.py` (the download checks one by one, the reader, the
+  two tiers, a failing database), `test_routemap_enrich.py` (the new fields,
+  hostile values, a failing ASN file or summary never breaking the result),
+  `test_routemap_escaping.py`, `test_dbip_deploy.py` (timer, service, installer,
+  backup exclusion, credits, privacy wording). `tests/conftest.py` gives every
+  test an empty DB-IP directory, so a box with real files installed runs the
+  suite the same way.
+- Baselines: macOS, Python 3.12, dev venv: 2620 passed, 13 skipped (one more
+  test runs the download checks against real DB-IP files when the desktop app's
+  copies are on the machine, and skips elsewhere).
+
+---
+
 ## [3.41.0] - 2026-12-10
 
 The Route Map engine moves from routemap-engine 0.2.2 to 0.9.1, which places

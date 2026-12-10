@@ -196,6 +196,19 @@ ROUTEMAP_MAX_UPLOAD_BYTES = 256_000
 ROUTEMAP_TOKENS_PER_DAY = max(1, int(getenv_clean("ROUTEMAP_TOKENS_PER_DAY", "30")))
 ROUTEMAP_ANALYSES_PER_DAY = max(1, int(getenv_clean("ROUTEMAP_ANALYSES_PER_DAY", "60")))
 
+# Offline IP databases for the Route Map (v3.42.0): DB-IP Lite City and DB-IP
+# Lite ASN, CC BY 4.0 ("IP Geolocation by DB-IP", https://db-ip.com). The files
+# are not in git: app/routemap/dbip_fetch.py downloads and checks them, run by
+# provision.sh, upgrade.sh and the monthly falconeye-dbip.timer. A hop address
+# the City file does not know is still asked of RIPEstat, as before; with no
+# file at all, every hop address is. ENABLED=false stops the downloads and the
+# timer, and the tab places by RIPEstat alone, as up to v3.41.0.
+ROUTEMAP_DBIP_ENABLED = getenv_clean("ROUTEMAP_DBIP_ENABLED", "true").lower() != "false"
+ROUTEMAP_DBIP_DIR = getenv_clean("ROUTEMAP_DBIP_DIR", "/opt/falconeye/data/dbip")
+# A file built longer ago than this is refused by the download check. DB-IP
+# publishes monthly, so 75 days allows one missed month.
+ROUTEMAP_DBIP_MAX_AGE_DAYS = max(31, int(getenv_clean("ROUTEMAP_DBIP_MAX_AGE_DAYS", "75")))
+
 
 # ----- RIPE Atlas (Route Map tab, v3.35.0) -----
 # The primary way the tab gets a trace: ask an Atlas probe on the user's own

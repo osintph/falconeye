@@ -8,7 +8,11 @@ derivation of the bound and why each annotation exists. Every public name is
 re-exported here so the routes, the Atlas client and the tests keep reading
 ``geo.<name>``.
 
-What stays here is the wiring: the IP database call carries this instance's
+What stays here is the wiring: the IP database is two tiers since v3.42.0,
+the offline DB-IP Lite City file first (app/routemap/dbip.py) and RIPEstat
+only for the addresses that file does not answer (the engine's
+``offline.layered_ip_db``; with no file, every public address goes to
+RIPEstat as before). The RIPEstat call carries this instance's
 User-Agent and timeout, Hoiho goes through ``app.routemap.hoiho`` (this
 instance's config and database cache), and the per-source budgets are module
 attributes. :func:`sources` reads all of them at call time, so patching any
@@ -26,7 +30,7 @@ from routemap_engine.geo import (  # noqa: F401 - re-exported for callers
     locate_hops, max_distance_km, reverse_dns, rtt_allows)
 
 from app.config import HTTPX_TIMEOUT, OPERATOR_CONTACT_UA
-from app.routemap import hoiho
+from app.routemap import dbip, hoiho
 from app.routemap.parse import Hop
 
 USER_AGENT = f"FalconEye/3.35 ({OPERATOR_CONTACT_UA}; traceroute geolocation)"
@@ -43,9 +47,16 @@ async def ip_geolocate(addresses: list[str]) -> dict:
     return await _engine.ip_geolocate(addresses, user_agent=USER_AGENT, timeout=HTTPX_TIMEOUT)
 
 
+def ip_db():
+    """The IP database tier, read now: DB-IP Lite City first, RIPEstat for the
+    rest. Every answer carries ``provider`` ("dbip" or "ripestat")."""
+    from routemap_engine.offline import layered_ip_db
+    return layered_ip_db(dbip.reader("city"), ip_geolocate)
+
+
 def sources() -> Sources:
     """This instance's sources, read now. Hoiho honours HOIHO_ENABLED itself."""
-    return Sources(hoiho=hoiho.lookup, ip_db=ip_geolocate, ptr=reverse_dns,
+    return Sources(hoiho=hoiho.lookup, ip_db=ip_db(), ptr=reverse_dns,
                    hoiho_budget=HOIHO_BUDGET_SECONDS,
                    ip_db_budget=IP_DB_BUDGET_SECONDS,
                    ptr_budget=REVERSE_DNS_BUDGET_SECONDS)

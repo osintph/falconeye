@@ -394,7 +394,17 @@ TOOLS: tuple[Tool, ...] = (
             "is placed at the largest city its round trip reaches (source "
             "anycast), and a hop no source placed, between two placed hops "
             "within 50 km of each other, is placed there when its own round "
-            "trip allows it (source neighbours); each says why in reason. This tool never runs a traceroute and never creates a RIPE "
+            "trip allows it (source neighbours); each says why in reason. "
+            "IP geolocation uses the DB-IP Lite City file on this server first "
+            "(ip_provider dbip) and RIPEstat only for addresses it does not "
+            "cover (ip_provider ripestat). Each hop with a public address also "
+            "carries asn, as_org and as_network from DB-IP Lite ASN (the "
+            "database range, not the BGP prefix) and rtt_floor_ms, the lowest "
+            "RTT its placement allows. The result adds as_path, countries "
+            "(country_only marks a country-level placement), loss, anycast, "
+            "databases (the DB-IP months in use) and attribution, the DB-IP "
+            "and GeoNames credits any reuse of the result must carry. "
+            "This tool never runs a traceroute and never creates a RIPE "
             "Atlas measurement: it reads text you already have. "
             + _CACHE["route_map"]
         ),

@@ -99,6 +99,30 @@ covers OVHcloud (AS16276) as well as Arelion (AS1299), so OVH backbone hops
 are placed by their router names. A trace line longer than 1,000 characters is
 refused as not a trace line.
 
+**`route_map` fields added in v3.42.0 (routemap-engine 0.10.0, DB-IP Lite).**
+IP geolocation now reads the DB-IP Lite City file kept on the server first and
+asks RIPEstat only for the addresses that file does not cover, so an `ip-db`
+hop's `ip_provider` is `dbip` or `ripestat`. New per hop: `asn`, `as_org` and
+`as_network` from DB-IP Lite ASN (`as_network` is the database's range, not the
+BGP prefix; the three are absent for private, CGNAT and reserved hops and when
+the ASN file is not installed) and `rtt_floor_ms`, the lowest round-trip time
+the hop's placement allows (its distance from the origin at 100 km per ms, or
+null). New on the result:
+
+| Field | What it is |
+|---|---|
+| `as_path` | `[{asn, org, hops}]`, the ASNs in the order the packets met them (routemap_engine.osint.as_path) |
+| `countries` | `[{cc, hops, country_only, sensitive}]`, the countries transited in order; `country_only` means every placement in it was to a country, not a city |
+| `loss` | the engine's loss verdict: `text`, `reached`, `rate_limited` (hops whose loss is ICMP rate limiting), `last_hop`, `loss_pct` |
+| `anycast` | the engine's own sentence when it placed the destination as anycast, else null |
+| `databases` | `{city, asn}`, the DB-IP months in use (`"2026-12"`) or null |
+| `attribution` | the DB-IP credit ("IP Geolocation by DB-IP", https://db-ip.com, CC BY 4.0) and the GeoNames credit (CC BY 3.0) when a DB-IP file was used; anything that shows these results must carry them |
+| `sources` | what placed this route, as the Case File names it |
+
+Every string is returned as plain JSON text; a client that renders it as HTML
+must escape it, as the web tab does. No RIPEstat call was added: the AS path and
+countries come from the offline files and the engine.
+
 **What `asm_discover` leaves behind (v3.39.0).** It runs through the normal job
 row (an operator scan with credentials, an owner scan with a grant), so once it finishes the `asm_scans` row and the audit
 row hold the domain only as HMAC-SHA256 under `FE_HASH_KEY`, as for a scan from

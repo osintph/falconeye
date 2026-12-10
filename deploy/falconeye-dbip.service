@@ -1,0 +1,26 @@
+# FalconEye DB-IP Lite download and check (oneshot), fired by falconeye-dbip.timer.
+#
+# Install to: /etc/systemd/system/falconeye-dbip.service
+# The upgrade and provision scripts install it (with its timer) and run it once,
+# unless ROUTEMAP_DBIP_ENABLED=false in /opt/falconeye/.env. A box that sets
+# ROUTEMAP_DBIP_ENABLED=false never gains the timer.
+#
+# It runs app.routemap.dbip_fetch, which downloads DB-IP Lite City and DB-IP Lite
+# ASN (CC BY 4.0, https://db-ip.com) into ROUTEMAP_DBIP_DIR, installs a month only
+# after its checks pass (complete gzip, size ceilings, database type, build date,
+# known addresses), and keeps the previous month. A failed run leaves the
+# installed files in place and exits 1, so the unit shows failed. Run it by hand
+# with: sudo systemctl start falconeye-dbip.service
+[Unit]
+Description=FalconEye DB-IP Lite download
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/falconeye/app_src
+EnvironmentFile=/opt/falconeye/.env
+ExecStart=/opt/falconeye/venv/bin/python -m app.routemap.dbip_fetch
+TimeoutStartSec=900

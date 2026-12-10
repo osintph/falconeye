@@ -8661,7 +8661,10 @@ async function rmBaseMap(containerId, height, centreLon, opts) {
   if (opts.fitTo) {
     // Frame the route itself, with padding so markers are not on the edge.
     const pad = opts.pad == null ? 48 : opts.pad;
-    projection.fitExtent([[pad, pad], [w - pad, h - pad]], opts.fitTo);
+    // The export draws its legend and credits over the bottom of the map, so
+    // it asks for more room there than on the other sides.
+    const padBottom = opts.padBottom == null ? pad : opts.padBottom;
+    projection.fitExtent([[pad, pad], [w - pad, h - padBottom]], opts.fitTo);
     // A single-point route (everything in one city) fits to an absurd scale.
     const maxScale = (opts.maxScale == null ? 900 : opts.maxScale);
     if (projection.scale() > maxScale) {
@@ -8768,6 +8771,9 @@ function rmPaintRoute(base, data, points, opts) {
   }
 
   clusters.forEach((c, i) => {
+    // On the globe a marker on the far side is not drawn; numbering still
+    // counts it, so a marker keeps its number in both views.
+    if (opts.isVisible && !opts.isVisible(c)) return;
     const multi = c.members.length > 1;
     const circle = g.append('circle')
       .attr('cx', c.x).attr('cy', c.y)
@@ -8789,6 +8795,11 @@ function rmPaintRoute(base, data, points, opts) {
             .style('top', (event.clientY - r.top + 12) + 'px');
         })
         .on('mouseleave', () => tip.style('opacity', 0));
+    }
+    if (opts.onSelect && !c.isOrigin) {
+      const hopsHere = c.members.flatMap(m => m.hops.map(x => x.hop));
+      circle.style('cursor', 'pointer')
+        .on('click', (event) => { event.stopPropagation(); opts.onSelect(hopsHere[hopsHere.length - 1]); });
     }
     g.append('text')
       .attr('x', c.x + (multi ? 0 : 7 * scale)).attr('y', c.y + (multi ? 3 * scale : -6 * scale))
@@ -8879,6 +8890,7 @@ function rmWireMapInput(svg, getZoom, getFit) {
 }
 
 async function rmDrawMap(data) {
+  if (_rmView === 'globe') return rmDrawGlobe(data);
   const points = rmRoutePoints(data);
   if (!points.length) return;
 
@@ -8888,7 +8900,7 @@ async function rmDrawMap(data) {
       '<p class="text-gray-500 text-sm p-4">Map library did not load.</p>';
     return;
   }
-  const clusters = rmPaintRoute(base, data, points);
+  const clusters = rmPaintRoute(base, data, points, { onSelect: rmSelectHop });
   RM('rm-map-legend').innerHTML = rmLegendHtml(clusters, data);
 
   // ---- zoom and pan, using d3's own behaviour. No new dependency.
@@ -8954,6 +8966,369 @@ async function rmDrawMap(data) {
     svg.transition().duration(350).call(_rmZoom.transform, d3.zoomIdentity));
 }
 
+/* ---- globe (v3.42.0) ------------------------------------------------------
+
+   The same route on an orthographic globe: drag to turn it, the zoom buttons
+   scale it, Fit and Reset turn it back to face the route. Markers, numbers,
+   colours and the legend are the flat map's (rmPaintRoute), so the two views
+   cannot disagree; a marker on the far side is not drawn. Exports stay on the
+   flat map, which shows the whole route at once. */
+var _rmView = 'flat';
+var _rmGlobe = null;
+
+function rmRouteCentre(points) {
+  const lon = rmCentreLongitude(points);
+  const lats = points.map(p => p.lat);
+  const lat = lats.length ? (Math.min(...lats) + Math.max(...lats)) / 2 : 0;
+  return [lon, Math.max(-60, Math.min(60, lat))];
+}
+
+async function rmDrawGlobe(data) {
+  const el = RM('rm-map-container');
+  const points = rmRoutePoints(data);
+  if (!el || !points.length) return;
+  if (!window.d3 || !window.topojson) {
+    el.innerHTML = '<p class="text-gray-500 text-sm p-4">Map library did not load.</p>';
+    return;
+  }
+  const t = await rmTopo();
+  const land = topojson.feature(t, t.objects.land);
+  const borders = topojson.mesh(t, t.objects.countries, (a, b) => a !== b);
+  const w = el.clientWidth || 800;
+  const h = el.clientHeight || 420;
+  const centre = rmRouteCentre(points);
+  const home = [-centre[0], -centre[1]];
+  el.innerHTML = '';
+  const svg = d3.select(el).append('svg')
+    .attr('viewBox', `0 0 ${w} ${h}`).attr('width', '100%').attr('height', '100%')
+    .attr('role', 'img').attr('aria-label', 'Route map on a globe: drag to turn it');
+  svg.append('rect').attr('width', w).attr('height', h).attr('fill', '#0f172a');
+  const projection = d3.geoOrthographic().rotate(home).clipAngle(90);
+  projection.fitExtent([[12, 12], [w - 12, h - 12]], { type: 'Sphere' });
+  const baseScale = projection.scale();
+  const path = d3.geoPath(projection);
+  const sphere = svg.append('path').datum({ type: 'Sphere' }).attr('fill', '#0b1220')
+    .attr('stroke', '#374151').attr('stroke-width', 1);
+  const grat = svg.append('path').datum(d3.geoGraticule10()).attr('fill', 'none')
+    .attr('stroke', '#1f2937').attr('stroke-width', 0.5);
+  const landPath = svg.append('path').datum(land).attr('fill', '#1f2937');
+  const borderPath = svg.append('path').datum(borders).attr('fill', 'none')
+    .attr('stroke', '#0a0a0a').attr('stroke-width', 0.4);
+  const layer = svg.append('g');
+  let clusters = [];
+  const visible = (c) => {
+    const r = projection.rotate();
+    const ll = projection.invert([c.x, c.y]);
+    const m = c.members[0];
+    return d3.geoDistance([m.lon, m.lat], [-r[0], -r[1]]) < Math.PI / 2 - 0.01 && !!ll;
+  };
+  const paint = () => {
+    [sphere, grat, landPath, borderPath].forEach(p => p.attr('d', path));
+    layer.selectAll('*').remove();
+    clusters = rmPaintRoute({ root: layer, projection, el }, data, points,
+                            { isVisible: visible, onSelect: rmSelectHop });
+  };
+  paint();
+  RM('rm-map-legend').innerHTML = rmLegendHtml(clusters, data);
+
+  let pending = false;
+  svg.style('cursor', 'grab').style('touch-action', 'none').call(d3.drag()
+    .on('start', () => svg.style('cursor', 'grabbing'))
+    .on('drag', (event) => {
+      const k = 75 / projection.scale();
+      const r = projection.rotate();
+      projection.rotate([r[0] + event.dx * k, Math.max(-85, Math.min(85, r[1] - event.dy * k))]);
+      if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; paint(); }); }
+    })
+    .on('end', () => svg.style('cursor', 'grab')));
+
+  const scaleTo = (f) => {
+    projection.scale(Math.max(baseScale, Math.min(baseScale * 8, projection.scale() * f)));
+    paint();
+  };
+  const homeView = () => { projection.rotate(home).scale(baseScale); paint(); };
+  const wire = (id, fn) => { const b = RM(id); if (b) b.onclick = fn; };
+  wire('rm-zoom-in', () => scaleTo(1.4));
+  wire('rm-zoom-out', () => scaleTo(1 / 1.4));
+  wire('rm-zoom-fit', homeView);
+  wire('rm-zoom-reset', homeView);
+  _rmGlobe = { projection, paint };
+}
+
+function rmSetView(view) {
+  _rmView = view === 'globe' ? 'globe' : 'flat';
+  [['rm-view-flat', 'flat'], ['rm-view-globe', 'globe']].forEach(([id, v]) => {
+    const b = RM(id);
+    if (!b) return;
+    const on = v === _rmView;
+    b.setAttribute('aria-pressed', String(on));
+    b.classList.toggle('text-amber-400', on);
+    b.classList.toggle('text-gray-400', !on);
+  });
+  const hint = RM('rm-map-hint');
+  if (hint) hint.textContent = _rmView === 'globe'
+    ? 'Drag to turn the globe; + and - zoom, Fit faces the route. Exports use the flat map, which shows the whole route at once.'
+    : 'Scroll or pinch to zoom, drag to pan. Exports always cover the whole route on the flat map, whatever is on screen.';
+  if (_rmLast) rmDrawMap(_rmLast);
+}
+
+/* ---- route summary, RTT chart, hop details (v3.42.0) -----------------------
+
+   Every value below comes from the network or a database file, so the
+   renderers build DOM nodes and set textContent; none of them assigns
+   innerHTML from data (tests/unit/test_routemap_escaping.py checks that). */
+
+function rmEl(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = String(text);
+  return e;
+}
+
+function rmCountryName(cc) {
+  try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(String(cc)) || String(cc); }
+  catch (e) { return String(cc); }
+}
+
+function rmHopRange(list) {
+  const a = (list || []).filter(n => Number.isFinite(n));
+  if (!a.length) return '';
+  return a.length === 1 ? 'hop ' + a[0] : 'hops ' + a[0] + ' to ' + a[a.length - 1];
+}
+
+function rmShortOrg(org) {
+  return String(org || '').split(/[ ,]/)[0];
+}
+
+function rmRenderSummary(data) {
+  const ap = RM('rm-sum-aspath');
+  if (ap) {
+    ap.replaceChildren();
+    const path = Array.isArray(data.as_path) ? data.as_path : [];
+    if (!path.length) {
+      ap.append(rmEl('span', 'text-gray-600', (data.databases && data.databases.asn)
+        ? 'No hop had a public address the ASN database knows.'
+        : 'The ASN database is not installed on this server, so there is no AS path.'));
+    }
+    path.forEach((p, i) => {
+      if (i) ap.append(rmEl('span', 'text-gray-600', '>'));
+      const chip = rmEl('span', 'inline-flex flex-col border border-gray-700 rounded px-1.5 py-0.5');
+      chip.title = String(p.org || '');
+      chip.append(rmEl('span', 'text-gray-200 font-bold', 'AS' + Number(p.asn)),
+                  rmEl('span', 'text-[10px] text-gray-500', [rmShortOrg(p.org), rmHopRange(p.hops)].filter(Boolean).join(', ')));
+      ap.append(chip);
+    });
+  }
+  const cs = RM('rm-sum-countries');
+  if (cs) {
+    cs.replaceChildren();
+    const list = Array.isArray(data.countries) ? data.countries : [];
+    if (!list.length) cs.append(rmEl('span', 'text-gray-600', 'No public hop was placed.'));
+    list.forEach((c, i) => {
+      if (i) cs.append(rmEl('span', 'text-gray-600', '>'));
+      const b = rmEl('span', 'border rounded px-1.5 py-0.5 ' + (c.country_only ? 'border-dashed border-gray-600' : 'border-gray-700'));
+      b.append(rmEl('span', 'text-gray-200', rmCountryName(c.cc) + ' '), rmEl('span', 'text-[10px] text-gray-500', rmHopRange(c.hops)));
+      if (c.country_only) b.title = 'placed to the country only, not a city';
+      cs.append(b);
+    });
+  }
+  const loss = RM('rm-sum-loss');
+  if (loss) loss.textContent = (data.loss && data.loss.text) || 'No loss to report.';
+  const any = RM('rm-sum-anycast');
+  const anyWrap = RM('rm-sum-anycast-wrap');
+  if (any && anyWrap) {
+    any.textContent = data.anycast || '';
+    anyWrap.classList.toggle('hidden', !data.anycast);
+  }
+  const db = data.databases || {};
+  const note = RM('rm-db-note');
+  if (note) {
+    note.textContent = db.city ? '' : 'The DB-IP City database is not installed on this server, so IP database placements come from RIPEstat and may name only a country.';
+    note.classList.toggle('hidden', !!db.city);
+  }
+  const attrib = RM('rm-attrib');
+  if (attrib) {
+    const used = !!(db.city || db.asn);
+    attrib.classList.toggle('hidden', !used);
+    const months = [db.city ? 'City ' + db.city : '', db.asn ? 'ASN ' + db.asn : ''].filter(Boolean).join(', ');
+    const m = RM('rm-attrib-months');
+    if (m) m.textContent = months ? ', Lite ' + months : '';
+  }
+}
+
+/* RTT per hop against the physics floor. One drawing for the page and the
+   PDF: `opts.print` swaps the theme-following colours for fixed ones, since
+   an image rendered off the page cannot read CSS variables. */
+function rmRttSvg(data, width, height, opts) {
+  opts = opts || {};
+  const hops = (data.hops || []).filter(h => Number.isFinite(h.hop));
+  const answered = hops.filter(h => Number.isFinite(h.min_rtt_ms));
+  if (!answered.length || !window.d3) return null;
+  const c = opts.print
+    ? { ink: '#111827', faint: '#6b7280', grid: '#e5e7eb', line: '#d97706', floor: '#4b5563', bg: '#ffffff', sel: '#111827' }
+    : { ink: 'rgb(var(--g300))', faint: 'rgb(var(--g500))', grid: 'rgb(var(--g800))', line: 'rgb(var(--am400))', floor: 'rgb(var(--g400))', bg: 'none', sel: 'rgb(var(--wht))' };
+  const lastHop = Math.max(...answered.map(h => h.hop));
+  const floors = hops.filter(h => Number.isFinite(h.rtt_floor_ms));
+  const top = Math.max(10, ...answered.map(h => h.min_rtt_ms), ...floors.map(h => h.rtt_floor_ms)) * 1.1;
+  const m = { l: 44, r: 12, t: 10, b: 22 };
+  const x = d3.scaleLinear().domain([1, Math.max(2, lastHop)]).range([m.l, width - m.r]);
+  const y = d3.scaleLinear().domain([0, top]).nice(4).range([height - m.b, m.t]);
+  const ns = 'http://www.w3.org/2000/svg';
+  const svgNode = document.createElementNS(ns, 'svg');
+  const svg = d3.select(svgNode).attr('xmlns', ns).attr('viewBox', `0 0 ${width} ${height}`)
+    .attr('width', opts.print ? width : '100%').attr('height', opts.print ? height : null)
+    .attr('role', 'img').attr('aria-label', 'Measured minimum RTT per hop against the lowest RTT each placement allows');
+  if (opts.print) svg.append('rect').attr('width', width).attr('height', height).attr('fill', c.bg);
+  const font = 'ui-monospace, Menlo, monospace';
+  y.ticks(4).forEach(v => {
+    svg.append('line').attr('x1', m.l).attr('x2', width - m.r).attr('y1', y(v)).attr('y2', y(v))
+      .style('stroke', c.grid).attr('stroke-width', 1);
+    svg.append('text').attr('x', m.l - 6).attr('y', y(v) + 3).attr('text-anchor', 'end')
+      .attr('font-size', 10).attr('font-family', font).style('fill', c.faint).text(v + ' ms');
+  });
+  const xt = x.ticks(Math.min(10, lastHop)).filter(Number.isInteger);
+  xt.forEach(v => svg.append('text').attr('x', x(v)).attr('y', height - 6).attr('text-anchor', 'middle')
+    .attr('font-size', 10).attr('font-family', font).style('fill', c.faint).text(v === xt[0] ? 'hop ' + v : v));
+  // Silent hops: a dotted bridge between the answering hops either side.
+  for (let i = 1; i < answered.length; i++) {
+    const a = answered[i - 1], b = answered[i];
+    if (b.hop - a.hop > 1) {
+      svg.append('line').attr('x1', x(a.hop)).attr('y1', y(a.min_rtt_ms)).attr('x2', x(b.hop)).attr('y2', y(b.min_rtt_ms))
+        .style('stroke', c.faint).attr('stroke-width', 1).attr('stroke-dasharray', '1 3');
+    }
+  }
+  const runs = [];
+  answered.forEach((h, i) => {
+    if (!i || h.hop - answered[i - 1].hop > 1) runs.push([]);
+    runs[runs.length - 1].push(h);
+  });
+  const line = d3.line().x(h => x(h.hop)).y(h => y(h.min_rtt_ms));
+  runs.forEach(r => svg.append('path').attr('d', line(r)).attr('fill', 'none').style('stroke', c.line).attr('stroke-width', 2));
+  if (floors.length > 1) {
+    svg.append('path').attr('d', d3.line().x(h => x(h.hop)).y(h => y(h.rtt_floor_ms))(floors))
+      .attr('fill', 'none').style('stroke', c.floor).attr('stroke-width', 1.5).attr('stroke-dasharray', '5 4');
+  }
+  floors.forEach(h => svg.append('circle').attr('cx', x(h.hop)).attr('cy', y(h.rtt_floor_ms)).attr('r', 2)
+    .style('fill', c.floor));
+  answered.forEach(h => {
+    const isSel = !opts.print && h.hop === _rmSelected;
+    const dot = svg.append('circle').attr('cx', x(h.hop)).attr('cy', y(h.min_rtt_ms)).attr('r', isSel ? 5 : 3.2)
+      .style('fill', isSel ? c.sel : c.line);
+    dot.append('title').text('hop ' + h.hop + ': ' + h.min_rtt_ms.toFixed(1) + ' ms measured' +
+      (Number.isFinite(h.rtt_floor_ms) ? ', floor ' + h.rtt_floor_ms.toFixed(1) + ' ms' : ''));
+    if (!opts.print) dot.style('cursor', 'pointer').on('click', () => rmSelectHop(h.hop));
+  });
+  return svgNode;
+}
+
+function rmRenderRtt(data) {
+  const box = RM('rm-rtt');
+  if (!box) return;
+  box.replaceChildren();
+  const svg = rmRttSvg(data, Math.max(320, box.clientWidth || 800), 200);
+  if (svg) box.append(svg);
+  else box.append(rmEl('p', 'text-gray-600', 'No hop answered with a round-trip time.'));
+}
+
+var _rmSelected = null;
+
+const RM_SOURCE_LABEL = {
+  hoiho: 'router hostname rule (CAIDA Hoiho)', 'site-code': 'carrier site code in the hostname',
+  'ip-db': 'IP database', anycast: 'anycast destination', neighbours: 'inferred from the hops either side',
+  local: 'private, CGNAT or reserved address', unresolved: 'not placed',
+};
+
+function rmProviderLabel(h, db) {
+  if (h.ip_provider === 'dbip') return 'DB-IP Lite City' + (db && db.city ? ' ' + db.city : '') + ', on this server';
+  if (h.ip_provider === 'ripestat') return 'RIPEstat';
+  return '';
+}
+
+function rmHopFacts(h, data) {
+  const db = data.databases || {};
+  const addrs = (h.addresses || []).join(', ') || h.address || 'no reply';
+  const names = (h.hostnames || []).join(', ') || h.hostname || 'none';
+  const placed = h.lat != null && h.source !== 'local'
+    ? (h.place || '') + ' (' + Number(h.lat).toFixed(3) + ', ' + Number(h.lon).toFixed(3) + ')'
+    : (h.place || 'not placed');
+  const how = (RM_SOURCE_LABEL[h.source] || String(h.source || '')) +
+    (rmProviderLabel(h, db) ? ', ' + rmProviderLabel(h, db) : '');
+  const facts = [['Address', addrs], ['Hostname', names], ['Placed at', placed], ['How', how]];
+  if (Number.isFinite(h.distance_km)) {
+    facts.push(['Physics', Math.round(h.distance_km).toLocaleString('en-US') + ' km from the origin needs at least ' +
+      (Number.isFinite(h.rtt_floor_ms) ? h.rtt_floor_ms.toFixed(1) : (h.distance_km / 100).toFixed(1)) + ' ms; measured ' +
+      (Number.isFinite(h.min_rtt_ms) ? h.min_rtt_ms.toFixed(1) + ' ms' : 'nothing') +
+      (Number.isFinite(h.rtt_budget_km) ? ', which allows up to ' + Math.round(h.rtt_budget_km).toLocaleString('en-US') + ' km' : '')]);
+  }
+  if (h.reason) facts.push(['Why', h.reason]);
+  facts.push(['AS', h.asn ? 'AS' + Number(h.asn) + (h.as_org ? ' ' + h.as_org : '') : 'none known']);
+  if (h.as_network) facts.push(['DB-IP range', h.as_network + ' (the database range, not the BGP prefix)']);
+  return facts;
+}
+
+function rmHopText(h, data) {
+  const lines = ['Hop ' + h.hop].concat(rmHopFacts(h, data).map(([k, v]) => k + ': ' + v));
+  (h.candidates || []).forEach(c => lines.push('Asked ' + c.source + ': ' +
+    (c.place || c.hostname || c.address || '') + ', ' + (c.accepted ? 'accepted' : 'rejected' + (c.why ? ' (' + c.why + ')' : ''))));
+  if ((data.attribution || []).length) lines.push(...data.attribution);
+  return lines.join('\n');
+}
+
+function rmRenderHopDetail(data) {
+  const box = RM('rm-hop-detail');
+  if (!box) return;
+  const h = (data.hops || []).find(x => x.hop === _rmSelected);
+  box.replaceChildren();
+  if (!h) {
+    box.append(rmEl('p', 'text-gray-600', 'Click a hop in the table or on the map to see where it was placed and why.'));
+    return;
+  }
+  const head = rmEl('div', 'flex items-baseline justify-between gap-2 mb-2');
+  head.append(rmEl('span', 'text-gray-200 font-bold text-sm', 'Hop ' + h.hop));
+  const copy = rmEl('button', 'bg-gray-800 text-gray-300 px-2 py-1 rounded text-[11px] hover:bg-gray-700', 'Copy');
+  copy.type = 'button';
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(rmHopText(h, data)); copy.textContent = 'Copied'; }
+    catch (e) { copy.textContent = 'Copy failed'; }
+    setTimeout(() => { copy.textContent = 'Copy'; }, 1500);
+  };
+  head.append(copy);
+  box.append(head);
+  const cols = rmEl('div', 'grid grid-cols-1 lg:grid-cols-2 gap-x-6 gap-y-3');
+  box.append(cols);
+  const dl = rmEl('dl', 'grid gap-x-3 gap-y-1');
+  dl.style.gridTemplateColumns = '6.5rem minmax(0, 1fr)';
+  rmHopFacts(h, data).forEach(([k, v]) => {
+    dl.append(rmEl('dt', 'text-gray-500', k));
+    const dd = rmEl('dd', 'text-gray-300 break-words', v);
+    dd.style.overflowWrap = 'anywhere';
+    dl.append(dd);
+  });
+  cols.append(dl);
+  const side = rmEl('div', '');
+  cols.append(side);
+  const cands = h.candidates || [];
+  if (cands.length) {
+    side.append(rmEl('div', 'text-[10px] text-gray-600 uppercase tracking-wider mb-1', 'Every source asked'));
+    cands.forEach(c => {
+      const row = rmEl('div', 'border-l-2 pl-2 mb-1 ' + (c.accepted ? 'border-green-700' : 'border-red-800'));
+      row.append(rmEl('div', 'text-gray-300', String(c.source || '') + ': ' + (c.place || c.hostname || c.address || '')));
+      row.append(rmEl('div', 'text-gray-500', c.accepted ? 'accepted' : (c.why || 'rejected')));
+      row.style.overflowWrap = 'anywhere';
+      side.append(row);
+    });
+  }
+}
+
+function rmSelectHop(n) {
+  _rmSelected = n;
+  document.querySelectorAll('#rm-table tr[data-hop]').forEach(tr =>
+    tr.classList.toggle('bg-gray-800', Number(tr.dataset.hop) === n));
+  if (_rmLast) { rmRenderHopDetail(_rmLast); rmRenderRtt(_rmLast); }
+  const box = RM('rm-hop-detail');
+  if (box && n != null && box.scrollIntoView) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
 /* ---- export -------------------------------------------------------------
 
    The exported image must show the whole route, not the viewport. Panning and
@@ -8962,6 +9337,9 @@ async function rmDrawMap(data) {
    not one. So the export renders a fresh map, off screen, at a larger size,
    with the projection fitted to every placed marker. */
 const RM_EXPORT_W = 1600;
+// The credit DB-IP's licence asks for (https://db-ip.com/db/lite.php), with the
+// GeoNames credit its terms name (https://db-ip.com/tos.php). Fixed text.
+const RM_DBIP_CREDIT = 'IP Geolocation by DB-IP (https://db-ip.com), CC BY 4.0. Includes data from GeoNames (https://www.geonames.org), CC BY 3.0.';
 const RM_EXPORT_H = 900;
 
 async function rmRenderExportSvg(data) {
@@ -8979,7 +9357,7 @@ async function rmRenderExportSvg(data) {
   try {
     const base = await rmBaseMap(holder, RM_EXPORT_H, rmCentreLongitude(points), {
       width: RM_EXPORT_W, height: RM_EXPORT_H,
-      fitTo: rmRouteGeoJson(points), pad: 70,
+      fitTo: rmRouteGeoJson(points), pad: 70, padBottom: 120,
     });
     if (!base) return null;
     const scale = 1.8;
@@ -8989,20 +9367,24 @@ async function rmRenderExportSvg(data) {
     // drawn into the image rather than left on the page.
     const { svg } = base;
     const legend = svg.append('g');
+    // The DB-IP licence wants its credit wherever its results are shown, and
+    // this image travels without the page. Fixed text, never a value from data.
+    const credit = (data.attribution || []).length ? RM_DBIP_CREDIT : '';
+    const bar = credit ? 76 : 54;
     legend.append('rect')
-      .attr('x', 0).attr('y', RM_EXPORT_H - 54)
-      .attr('width', RM_EXPORT_W).attr('height', 54)
+      .attr('x', 0).attr('y', RM_EXPORT_H - bar)
+      .attr('width', RM_EXPORT_W).attr('height', bar)
       .attr('fill', '#0a0a0a').attr('fill-opacity', 0.82);
 
     const entries = RM_LEGEND.map(([src, label]) => [label, RM_SRC_COLOR[src]]);
     let lx = 18;
     entries.forEach(([label, colour]) => {
-      legend.append('circle').attr('cx', lx).attr('cy', RM_EXPORT_H - 32)
+      legend.append('circle').attr('cx', lx).attr('cy', RM_EXPORT_H - bar + 22)
         .attr('r', 5).attr('fill', colour);
-      legend.append('text').attr('x', lx + 11).attr('y', RM_EXPORT_H - 28)
+      legend.append('text').attr('x', lx + 11).attr('y', RM_EXPORT_H - bar + 26)
         .attr('fill', '#9ca3af').attr('font-size', '13px')
         .attr('font-family', 'ui-monospace, Menlo, monospace').text(label);
-      lx += 22 + label.length * 7.6;
+      lx += 30 + label.length * 8.2;
     });
 
     const probe = data.probe || {};
@@ -9011,10 +9393,17 @@ async function rmRenderExportSvg(data) {
       : (data.source === 'upload' ? 'a trace you ran' : 'a pasted trace');
     const origin = (data.origin && data.origin.label) || 'unknown origin';
     legend.append('text')
-      .attr('x', 18).attr('y', RM_EXPORT_H - 11)
+      .attr('x', 18).attr('y', RM_EXPORT_H - bar + 43)
       .attr('fill', '#e5e7eb').attr('font-size', '13px')
       .attr('font-family', 'ui-monospace, Menlo, monospace')
       .text(`FalconEye Route Map  |  ${origin} to ${data.target || 'target'}  |  from ${from}`);
+    if (credit) {
+      legend.append('text')
+        .attr('x', 18).attr('y', RM_EXPORT_H - 11)
+        .attr('fill', '#9ca3af').attr('font-size', '12px')
+        .attr('font-family', 'ui-monospace, Menlo, monospace')
+        .text(credit);
+    }
 
     const xml = new XMLSerializer().serializeToString(svg.node());
     return { xml, clusters };
@@ -9105,17 +9494,30 @@ function rmRenderResult(data) {
     : '<p class="text-gray-600">Nothing in this trace needs a caveat.</p>';
 
   RM('rm-table').innerHTML = data.hops.map(h => `
-    <tr class="border-b border-gray-800/60 hover:bg-gray-800/30">
+    <tr data-hop="${Number(h.hop)}" tabindex="0" class="border-b border-gray-800/60 hover:bg-gray-800/30 cursor-pointer">
       <td class="px-3 py-1.5 text-gray-400">${h.hop}</td>
       <td class="px-3 py-1.5 text-gray-200">${escapeHtml(h.address || '-')}</td>
       <td class="px-3 py-1.5 text-gray-400 max-w-[260px] truncate" title="${escapeAttr(h.hostname || '')}">${escapeHtml(h.hostname || '-')}</td>
       <td class="px-3 py-1.5 text-right text-gray-300">${h.min_rtt_ms == null ? '-' : h.min_rtt_ms.toFixed(1)}</td>
       <td class="px-3 py-1.5 text-right ${h.loss_pct ? 'text-yellow-400' : 'text-gray-500'}">${h.loss_pct == null ? '-' : h.loss_pct + '%'}</td>
       <td class="px-3 py-1.5 text-gray-300">${escapeHtml(h.place || '-')}</td>
-      <td class="px-3 py-1.5 src-${escapeAttr(h.source)}">${escapeHtml(h.source)}</td>
+      <td class="px-3 py-1.5 src-${escapeAttr(h.source)}">${escapeHtml(h.source)}${h.ip_provider === 'dbip' ? ' <span class="text-[10px] text-gray-500 border border-gray-700 rounded px-1 whitespace-nowrap">DB-IP</span>' : (h.ip_provider === 'ripestat' ? ' <span class="text-[10px] text-gray-500 border border-gray-700 rounded px-1 whitespace-nowrap">RIPEstat</span>' : '')}</td>
+      <td class="px-3 py-1.5 text-gray-400" title="${escapeAttr(h.as_org || '')}">${h.asn ? 'AS' + escapeHtml(String(Number(h.asn))) : '-'}</td>
       <td class="px-3 py-1.5 text-gray-500">${(h.annotations || []).map(a => `<span class="inline-block mr-1 mb-0.5 px-1.5 py-0.5 rounded bg-gray-800 text-[10px]">${escapeHtml(a)}</span>`).join('') || '-'}</td>
     </tr>`).join('');
+  RM('rm-table').querySelectorAll('tr[data-hop]').forEach(tr => {
+    const n = Number(tr.dataset.hop);
+    tr.addEventListener('click', () => rmSelectHop(n));
+    tr.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); rmSelectHop(n); }
+    });
+  });
 
+  // A new result starts with nothing selected unless the old selection exists.
+  if (!data.hops.some(h => h.hop === _rmSelected)) _rmSelected = null;
+  rmRenderSummary(data);
+  rmRenderRtt(data);
+  rmRenderHopDetail(data);
   rmDrawMap(data);
 }
 
@@ -9365,6 +9767,9 @@ async function rmExportPdf() {
     }
     feKeyVal(st, 'Parsed as', data.parser_label || data.parser || 'unknown');
     if (data.hoiho_ruleset_date) feKeyVal(st, 'Hoiho ruleset', data.hoiho_ruleset_date);
+    const dbs = data.databases || {};
+    feKeyVal(st, 'IP databases', [dbs.city ? 'DB-IP Lite City ' + dbs.city : '', dbs.asn ? 'DB-IP Lite ASN ' + dbs.asn : '']
+      .filter(Boolean).join(', ') || 'none on this server; IP placements from RIPEstat');
     const placed = data.hops.filter(h => h.lat != null).length;
     feKeyVal(st, 'Hops', data.hops.length + ' total, ' + placed + ' placed, ' +
              (data.hops.length - placed) + ' not placed');
@@ -9386,15 +9791,42 @@ async function rmExportPdf() {
       st.y += imgH + 4;
     }
 
+    feHeading(st, 'Route summary');
+    feKeyVal(st, 'AS path', (data.as_path || []).map(p =>
+      'AS' + Number(p.asn) + (p.org ? ' ' + rmShortOrg(p.org) : '') + ' (' + rmHopRange(p.hops) + ')').join(' > ') ||
+      'none known');
+    feKeyVal(st, 'Countries', (data.countries || []).map(c =>
+      rmCountryName(c.cc) + ' (' + rmHopRange(c.hops) + (c.country_only ? ', country only' : '') + ')').join(' > ') ||
+      'no public hop was placed');
+    feKeyVal(st, 'Loss', (data.loss && data.loss.text) || 'no loss to report');
+    if (data.anycast) feKeyVal(st, 'Anycast', data.anycast);
+
+    const rtt = rmRttSvg(data, 900, 260, { print: true });
+    if (rtt) {
+      const png = await rmSvgToPng(new XMLSerializer().serializeToString(rtt), 900, 260, 2);
+      const imgW = st.contentW;
+      const imgH = imgW * (260 / 900);
+      feEnsure(st, imgH + 14);
+      feHeading(st, 'RTT per hop and the physics floor');
+      st.doc.addImage(png, 'PNG', st.M, st.y, imgW, imgH, undefined, 'FAST');
+      st.y += imgH + 2;
+      feText(st, 'Solid: measured minimum RTT. Dashed: the lowest RTT each placement allows, at 100 km per ms of round trip. Dotted: hops that did not answer.',
+             { size: 8, color: FE_PDF.muted, gapAfter: 2 });
+    }
+
     feHeading(st, 'Hops');
     feTable(st, [
-      { title: 'Hop', width: 11 },
-      { title: 'IP', width: 30, mono: true },
-      { title: 'Hostname', width: 50, mono: true },
-      { title: 'RTT', width: 15 },
-      { title: 'Loss', width: 13 },
-      { title: 'Location', width: 32 },
-      { title: 'Source', width: 22 },
+      // The content width is 174 mm (A4 less 18 mm margins). Up to v3.41.0 the
+      // fixed columns took 173 of it and Notes was left 1 mm, one letter per
+      // line; Notes now keeps about 26 mm.
+      { title: 'Hop', width: 8 },
+      { title: 'IP', width: 25, mono: true },
+      { title: 'Hostname', width: 34, mono: true },
+      { title: 'RTT', width: 13 },
+      { title: 'Loss', width: 10 },
+      { title: 'Location', width: 26 },
+      { title: 'Source', width: 18 },
+      { title: 'ASN', width: 14 },
       { title: 'Notes', width: 0 },
     ].map((c, i, all) => i === all.length - 1
         ? { ...c, width: st.contentW - all.slice(0, -1).reduce((a, x) => a + x.width, 0) }
@@ -9406,7 +9838,8 @@ async function rmExportPdf() {
         h.min_rtt_ms == null ? '-' : h.min_rtt_ms.toFixed(1) + ' ms',
         h.loss_pct == null ? '-' : h.loss_pct + '%',
         h.place || '-',
-        h.source,
+        h.source + (h.ip_provider === 'dbip' ? ' (DB-IP)' : (h.ip_provider === 'ripestat' ? ' (RIPEstat)' : '')),
+        h.asn ? 'AS' + Number(h.asn) : '-',
         (h.annotations || []).join('; ') || '-',
       ]));
 
@@ -9429,6 +9862,11 @@ async function rmExportPdf() {
     if (notes.length) {
       feHeading(st, 'Read this correctly');
       for (const n of notes) feText(st, n, { size: 9, gapAfter: 1 });
+    }
+
+    if ((data.attribution || []).length) {
+      feHeading(st, 'Credits');
+      feText(st, RM_DBIP_CREDIT, { size: 8.5, color: FE_PDF.muted });
     }
 
     feFooterAll(st, [
@@ -9577,6 +10015,8 @@ async function initRouteMap() {
     rmPaintOsButtons();
   });
   RM('rm-export-json').onclick = rmExportJson;
+  if (RM('rm-view-flat')) RM('rm-view-flat').onclick = () => rmSetView('flat');
+  if (RM('rm-view-globe')) RM('rm-view-globe').onclick = () => rmSetView('globe');
   RM('rm-export-png').onclick = rmExportPng;
   const pdfBtn = RM('rm-export-pdf');
   if (pdfBtn) pdfBtn.onclick = rmExportPdf;

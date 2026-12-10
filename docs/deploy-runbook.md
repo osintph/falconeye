@@ -195,7 +195,9 @@ from `scripts/lib/common.sh`. Doing it by hand means doing exactly these.
    fails here instead of in a gunicorn restart loop.
 8. **systemd.** `fe_install_unit`, `fe_enable_service`, `fe_restart_service`, then
    the timers: `fe_install_asm_timer` (only with `ASM_MONITORING_ENABLED=true`),
-   `fe_install_nrd`, `fe_install_ransomware_collect` (v3.40.1; it was a manual
+   `fe_install_nrd`, `fe_install_dbip` (v3.42.0: the DB-IP Lite unit and monthly
+   timer, then one download and check, see "Offline IP databases"),
+   `fe_install_ransomware_collect` (v3.40.1; it was a manual
    step), `fe_install_sweep`, and `fe_install_logrotate` and
    `fe_install_journald`.
 9. **nginx.** `fe_install_nginx_snippets` (the Cloudflare origin allow list and
@@ -219,7 +221,7 @@ from `scripts/lib/common.sh`. Doing it by hand means doing exactly these.
 variable other than the two keys, never replaces the vhost or a certificate, and
 copies the unit, the timers and the snippets only when they changed.
 
-### What the live server relies on, and who installs it (v3.40.1 audit, updated v3.40.2, v3.40.3 and v3.41.0)
+### What the live server relies on, and who installs it (v3.40.1 audit, updated v3.40.2, v3.40.3, v3.41.0 and v3.42.0)
 
 | Item | Needed by | `provision.sh` installs it | Fixed in v3.40.1 |
 |---|---|---|---|
@@ -230,7 +232,7 @@ copies the unit, the timers and the snippets only when they changed.
 | nginx | the web server | yes | yes (was never installed by a script) |
 | sqlite3, curl, openssl, ca-certificates | release actions, checks, certificates, `.fecase` verification | yes | yes |
 | nodejs | the Case File XSS test on the server | yes | yes |
-| App venv packages (`requirements.txt`) | the app | yes (v3.40.3: lxml 6.2.0; v3.41.0: routemap-engine 0.9.1; each reinstalled by `upgrade.sh` because the file changed) | no (already) |
+| App venv packages (`requirements.txt`) | the app | yes (v3.40.3: lxml 6.2.0; v3.41.0: routemap-engine 0.9.1; v3.42.0: routemap-engine[offline] 0.10.0 and maxminddb 3.3.0; each reinstalled by `upgrade.sh` because the file changed) | no (already) |
 | pytest (`requirements-test.txt`) | the test suite on the box | yes | yes (was installed by hand on the live box) |
 | The MCP venv and its packages | the MCP server | yes | yes (was a manual step) |
 | Service user | every unit (`User=ubuntu`) | yes, created when missing | yes |
@@ -240,6 +242,7 @@ copies the unit, the timers and the snippets only when they changed.
 | `falconeye.service` | the app | yes | no (already) |
 | `falconeye-nrd` timer, `falconeye-sweep` timer | NRD feed, retention sweep | yes | no (already) |
 | `falconeye-asm-monitor` timer | ASM monitoring (off by default) | yes, only when enabled | no |
+| `falconeye-dbip` service and timer, `data/dbip/` (DB-IP Lite City and ASN) | Route Map city-level placement and ASNs | yes, and run once; unless `ROUTEMAP_DBIP_ENABLED=false` | **v3.42.0** (new) |
 | `ransomware-collect` service and timer | Ransomware Watch data | yes | yes (was installed by hand) |
 | journald retention drop-in, logrotate file | log retention | yes | no (already) |
 | nginx snippets: Cloudflare origin allow list, security headers | the vhost | yes; since v3.40.2 the allow list is rendered by the Cloudflare range refresh once it has run | no (already) |
@@ -391,7 +394,9 @@ Author on the Mac (`/Users/sigmund/code/falconeye`); the VPS checkout is a mirro
    systemd unit and reloads systemd **if the unit changed**, installs and enables
    the `falconeye-asm-monitor` timer **only when `ASM_MONITORING_ENABLED=true`**,
    installs and enables the `falconeye-nrd` feed timer **unless
-   `HUNT_NRD_ENABLED=false`**, updates nginx
+   `HUNT_NRD_ENABLED=false`**, installs and enables the `falconeye-dbip` timer
+   and runs one DB-IP download and check **unless `ROUTEMAP_DBIP_ENABLED=false`**
+   (v3.42.0; a failure is a warning), updates nginx
    snippets (and any `conf.d` file already installed), warns if the shipped vhost
    has drifted without ever overwriting yours, generates `ASM_SIGNING_KEY` and
    `FE_HASH_KEY` into `.env` if either is missing, applies the release actions the
@@ -502,6 +507,10 @@ ls -l /var/log/falconeye/
 > `falconeye-nrd.timer` repopulates, so it is deliberately NOT backed up. The one
 > operator file the feature class added, the free-mail override, IS now listed
 > below (it is kept outside git, like the ransomware watchlist).
+>
+> **v3.42.0 (DB-IP Lite) adds nothing to back up.** `ROUTEMAP_DBIP_DIR`
+> (`data/dbip/` by default) holds two downloaded files that `falconeye-dbip.timer`
+> and every upgrade fetch again, so it is deliberately NOT backed up.
 
 
 Everything in this table is state `git reset --hard` cannot put back. The list
@@ -1144,10 +1153,12 @@ pipeline. Nothing from a trace is stored.
 
 Since v3.36.0 the engine (parsers, Hoiho client, site-code table, city list,
 the physics bound) is the [routemap-engine](https://github.com/osintph/routemap-engine)
-package, pinned by version in `requirements.txt` (routemap-engine 0.9.1 since
-v3.41.0) and installed from PyPI by `scripts/upgrade.sh` like any other
-dependency. Engine 0.9.1 needs Python 3.11 or later and dnspython 2.9.2 or later,
-both already what the scripts install. What stays in
+package, pinned by version in `requirements.txt` (routemap-engine 0.10.0 with
+its `[offline]` extra since v3.42.0) and installed from PyPI by
+`scripts/upgrade.sh` like any other dependency. The engine needs Python 3.11 or
+later and dnspython 2.9.2 or later, both already what the scripts install; the
+`[offline]` extra brings `maxminddb` (pinned at 3.3.0), which reads the DB-IP
+files. What stays in
 `app/routemap/` is web-specific: the Atlas client, the upload tokens and Redis,
 the routes, and the wiring of this instance's config into the engine. Engine
 log lines appear under the `routemap_engine.*` logger names, at the same level
@@ -1161,11 +1172,44 @@ and through the same handler as FalconEye's own.
 | `redis-server` | the "run it yourself" upload handshake | installed by `provision.sh` |
 | `ATLAS_API_KEY` + `ATLAS_ENABLED=true` | tracing from a RIPE Atlas probe | off |
 | `HOIHO_ENABLED` | hostname geolocation via CAIDA | on |
+| `ROUTEMAP_DBIP_ENABLED` and the files in `ROUTEMAP_DBIP_DIR` | city-level IP placement and ASNs on this server | on; downloaded by the scripts and the monthly timer |
 
 `GET /api/routemap/capabilities` reports what this instance can actually do,
 and the tab hides what it cannot. `upload_enabled` is a live Redis check, not a
 config read: if Redis is down the tab offers pasting only, rather than printing
 a command whose result can never arrive.
+
+### Offline IP databases (DB-IP Lite, v3.42.0)
+
+Hops that no hostname places are placed by IP address. Since v3.42.0 that first
+reads **DB-IP Lite City** on this server; RIPEstat (`maxmind-geo-lite`, the call
+FalconEye has always made) is asked only for the addresses the file does not
+cover. **DB-IP Lite ASN** gives every public hop its AS number and organisation,
+from which the tab builds the AS path. Neither file sends anything anywhere.
+
+| | |
+|---|---|
+| Files | `dbip-city-lite-YYYY-MM.mmdb` (about 120 MB) and `dbip-asn-lite-YYYY-MM.mmdb` (about 9 MB) in `ROUTEMAP_DBIP_DIR`, default `/opt/falconeye/data/dbip`, owned by `ubuntu`. The newest month and the one before are kept. |
+| Source | `https://download.db-ip.com/free/dbip-{city,asn}-lite-YYYY-MM.mmdb.gz` (December 2026: 59.5 MB and 5.3 MB packed). |
+| Licence | CC BY 4.0 (<https://db-ip.com/db/lite.php>). The required credit is the link "IP Geolocation by DB-IP" to <https://db-ip.com>, on every page that shows the results; DB-IP's terms (<https://db-ip.com/tos.php>) say part of the data is from GeoNames under CC BY 3.0, which is credited next to it. Both appear under the map, in the PNG, in the PDF, in the JSON and MCP result (`attribution`), in the data-source footer and in the privacy policy. |
+| Who downloads | `app/routemap/dbip_fetch.py`, run by `falconeye-dbip.service`: by `provision.sh` and `upgrade.sh` (`fe_install_dbip`, once per run) and by `falconeye-dbip.timer` on the 3rd of each month at 05:00 UTC plus up to an hour. A month already installed is not fetched again. |
+| Checks before a file is installed | HTTPS to db-ip.com only (a redirect elsewhere is refused); at most 250 MB packed and 500 MB unpacked; the gzip stream complete with a good CRC; opens as a MaxMind DB of type `DBIP-City-Lite` or `DBIP-ASN-Lite`; built within `ROUTEMAP_DBIP_MAX_AGE_DAYS` (75) and not in the future; 8.8.8.8 and 1.1.1.1 give US and AU (City) and AS15169 and AS13335 (ASN). DB-IP's MD5 and SHA1 are not used: they are shown only on its HTML download page and do not say which file they cover. |
+| When a download fails | The installed month stays in use; the unit exits 1 and shows failed; `upgrade.sh` prints a warning and carries on. With no file at all the tab places through RIPEstat, as before v3.42.0, and says so above the map. |
+| Picking up a new month | Automatic: the app opens the newest file at the next trace, no restart. |
+| Turning it off | `ROUTEMAP_DBIP_ENABLED=false` in `.env`, then an upgrade (or `sudo systemctl disable --now falconeye-dbip.timer` and a restart). |
+| Memory | `maxminddb`'s C extension maps the file, so the 120 MB sit in the page cache once, shared by the three gunicorn workers and the MCP server, rather than in each process's heap. |
+
+Check it:
+
+```bash
+systemctl list-timers falconeye-dbip.timer
+journalctl -u falconeye-dbip.service -n 20 --no-pager
+ls -l /opt/falconeye/data/dbip/
+curl -s http://127.0.0.1:8000/api/routemap/capabilities | python3 -m json.tool | grep -A3 databases
+```
+
+Refresh by hand: `sudo systemctl start falconeye-dbip.service` (it prints what it
+did to the journal).
 
 ### Before you enable RIPE Atlas
 
@@ -1215,7 +1259,7 @@ Ships inside the routemap-engine package (`routemap_engine/data/site_codes.tsv`)
 generated from each carrier's own published router list: Arelion (AS1299, its
 looking glass) and, since v3.41.0, OVHcloud (AS16276, its network weathermap).
 `GET /api/routemap/capabilities` reports the row count as `site_code_count`
-(153 with engine 0.9.1). A new carrier or site
+(153 with engine 0.9.1 and 0.10.0). A new carrier or site
 is a routemap release and a pin bump here, not an edit on the box. See
 `routemap_engine/data/README.md` in that repository for how to add a carrier,
 and why the table is deliberately narrow.
@@ -1224,7 +1268,8 @@ and why the table is deliberately narrow.
 
 Route Map stores **nothing** from a trace: not the text, not the coordinates,
 not the city, not the visitor's IP. The only persistent state is inside
-`data/falconeye.db`, which the existing backup already covers:
+`data/falconeye.db`, which the existing backup already covers, and (v3.42.0) the
+DB-IP files in `data/dbip/`, which are downloaded again rather than backed up:
 
 | Table | Holds | Lifetime |
 |---|---|---|
@@ -1953,7 +1998,11 @@ file changed and the copy to `/etc/systemd/system` was skipped.
    snippets: `deploy/falconeye-cf-ips.service` and `.timer` the same way, retire
    the old `refresh-cf-cidr` cron if present, `systemctl enable --now
    falconeye-cf-ips.timer`, and run `systemctl start falconeye-cf-ips.service`
-   once (a failure is a warning: the last good list stays).
+   once (a failure is a warning: the last good list stays). Since v3.42.0,
+   unless `ROUTEMAP_DBIP_ENABLED=false`: `deploy/falconeye-dbip.service` and
+   `.timer` the same way, `systemctl enable --now falconeye-dbip.timer`, then
+   `systemctl start falconeye-dbip.service` once (a failure is a warning: the
+   installed month stays, or the tab uses RIPEstat).
 7. **Restart** if any `.py` changed: `sudo systemctl restart falconeye`
    (passwordless sudo). Static-only needs no restart.
 8. **Verify:**

@@ -11,8 +11,10 @@ python-multipart>=0.0.31
 feedparser==6.0.11
 dnspython==2.9.2
 # The Route Map engine: https://github.com/osintph/routemap-engine (AGPL-3.0),
-# from PyPI.
-routemap-engine==0.9.1
+# from PyPI. The [offline] extra brings maxminddb, which reads the DB-IP Lite
+# City and ASN files (v3.42.0); maxminddb is pinned here so both venvs match.
+routemap-engine[offline]==0.10.0
+maxminddb==3.3.0
 python-whois==0.9.4
 redis[asyncio]==5.0.8
 rapidfuzz==3.14.5

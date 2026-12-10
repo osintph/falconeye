@@ -141,6 +141,8 @@ fe_restart_service
 # then the gunicorn logrotate file and the journald retention drop-in.
 fe_install_asm_timer
 fe_install_nrd
+# The Route Map DB-IP Lite databases and their monthly timer (v3.42.0).
+fe_install_dbip
 fe_install_ransomware_collect
 fe_install_sweep
 fe_install_logrotate

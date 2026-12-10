@@ -1,0 +1,20 @@
+# Timer for the FalconEye DB-IP Lite download.
+#
+# Install to: /etc/systemd/system/falconeye-dbip.timer
+# Then: sudo systemctl enable --now falconeye-dbip.timer
+#
+# DB-IP publishes the Lite databases on the 1st of each month ("Lite downloads
+# are updated monthly", https://db-ip.com/db/lite.php). The timer fires on the
+# 3rd at 05:00 UTC, so a late publish is not missed, with up to an hour of
+# randomized delay; Persistent catches a run missed while the box was off. A
+# month already installed is not downloaded again.
+[Unit]
+Description=FalconEye DB-IP Lite monthly download timer
+
+[Timer]
+OnCalendar=*-*-03 05:00:00 UTC
+RandomizedDelaySec=3600
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -152,6 +152,9 @@ fe_install_unit
 fe_install_asm_timer
 # The Phishing Hunt NRD feed timer, installed unless HUNT_NRD_ENABLED=false.
 fe_install_nrd
+# The Route Map DB-IP Lite databases and their monthly timer (v3.42.0), run
+# once here so the restart below already places hops from the new month.
+fe_install_dbip
 # The Ransomware Watch collector timer (v3.40.1; installed by hand before).
 fe_install_ransomware_collect
 
