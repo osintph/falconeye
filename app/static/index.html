@@ -80,7 +80,7 @@
     "license": "https://www.gnu.org/licenses/agpl-3.0.html",
     "author": { "@type": "Organization", "name": "{{OPERATOR_NAME}}", "url": "{{OPERATOR_URL}}" },
     "publisher": { "@type": "Organization", "name": "{{OPERATOR_NAME}}", "url": "{{OPERATOR_URL}}" },
-    "softwareVersion": "3.42.1",
+    "softwareVersion": "3.42.2",
     "featureList": [
       "Counterparty Check, is the organisation behind an email domain consistent with what it claims: registration, archive history, mail, website, identity strings and identity collisions, with a deterministic verdict",
       "Case File, pin results from every tab with SHA-256 hashes, RFC 3161 time-stamps, a pivot graph, and .fecase export verifiable offline with openssl",
@@ -156,7 +156,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
   <!-- topojson-client vendored locally (self-hosted, no CDN) for the Ransomware Watch world map -->
   <script src="/static/lib/topojson-client.min.js"></script>
-  <link rel="stylesheet" href="/static/style.css?v=3.42.1" />
+  <link rel="stylesheet" href="/static/style.css?v=3.42.2" />
 </head>
 <body class="bg-gray-950 text-gray-100 min-h-screen font-mono flex flex-col">
 
@@ -1997,7 +1997,7 @@
               </tbody>
             </table>
 
-            <p class="mt-3"><strong class="text-gray-200">RIPEstat is told it is FalconEye, nothing about you.</strong> Every request FalconEye sends to RIPEstat (IP Reputation, Domain Intelligence, Counterparty Check, Email Header, Attack Surface, Phishing Hunt and Route Map) goes from this server, never from your browser, and carries the identifier <code class="text-amber-300">sourceapp=falconeye</code>, which RIPE NCC asks each project to send. It carries no cookie, account or browser detail of yours: only the IP address, prefix or AS number being looked up. Two of those lookups are of your own IP address, and neither is stored: the Route Map origin picker's city suggestion, when the database on this server does not cover your address, and, when you start a Route Map trace, your network's AS number, used to choose a RIPE Atlas probe on your network.</p>
+            <p class="mt-3"><strong class="text-gray-200">RIPEstat is told it is FalconEye, nothing about you.</strong> Every request FalconEye sends to RIPEstat (IP Reputation, Domain Intelligence, Counterparty Check, Email Header, Attack Surface, Phishing Hunt and Route Map) goes from this server, never from your browser, and carries the identifier <code class="text-amber-300">sourceapp=falconeye</code>, which RIPE NCC asks each project to send. It carries no cookie, account or browser detail of yours: only the IP address, prefix or AS number being looked up. Attack Surface sends RIPEstat the first IP address the domain resolves to and that address's AS number, never the domain itself; Phishing Hunt sends each candidate domain's first resolved IP address. Two of the lookups are of your own IP address, and neither is stored: the Route Map origin picker's city suggestion, when the database on this server does not cover your address, and, when you start a Route Map trace, your network's AS number, used to choose a RIPE Atlas probe on your network.</p>
 
             <p class="mt-3">The two DB-IP Lite databases (City and ASN, CC BY 4.0, <a href="https://db-ip.com" class="text-amber-400 hover:text-amber-300" target="_blank" rel="noopener noreferrer">IP Geolocation by DB-IP</a>; part of the data is from <a href="https://www.geonames.org" class="text-amber-400 hover:text-amber-300" target="_blank" rel="noopener noreferrer">GeoNames</a>, CC BY 3.0) are downloaded by this server from db-ip.com once a month. Nothing about you or your traces is sent with that download.</p>
 
@@ -2149,8 +2149,8 @@
 
   <script src="/static/lib/jspdf.umd.min.js"></script>
   <script src="/static/lib/jszip.min.js"></script>
-  <script src="/static/app.js?v=3.42.1"></script>
-  <script src="/static/casefile.js?v=3.42.1"></script>
-  <script src="/static/counterparty.js?v=3.42.1"></script>
+  <script src="/static/app.js?v=3.42.2"></script>
+  <script src="/static/casefile.js?v=3.42.2"></script>
+  <script src="/static/counterparty.js?v=3.42.2"></script>
 </body>
 </html>

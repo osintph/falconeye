@@ -133,7 +133,13 @@ async def discover(domain: str) -> dict:
         try:
             first_ip = await _first_resolved_ip(domain)
             if first_ip:
-                asn = await asn_intel.fetch(client, None, first_ip)
+                # The ASN cache, so the AS overview and announced prefixes come
+                # through and are shared with IP Reputation (v3.42.2).
+                db = asn_intel.open_cache()
+                try:
+                    asn = await asn_intel.fetch(client, db, first_ip)
+                finally:
+                    db.close()
                 if not (asn or {}).get("available"):
                     asn = {"available": False, "reason": "RIPEstat did not return routing context"}
         except Exception as exc:  # noqa: BLE001

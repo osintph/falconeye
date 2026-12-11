@@ -58,7 +58,23 @@ def _asn_brief(asn: dict) -> dict:
         return {"available": False}
     return {"available": True, "asn": asn.get("asn"),
             "name": asn.get("description") or asn.get("name"),
-            "prefix": asn.get("covering_prefix")}
+            "prefix": asn.get("covering_prefix"),
+            "announced_prefixes": (asn.get("prefixes") or {}).get("count")}
+
+
+def _asn_note(asn: dict) -> str:
+    """The RIPEstat line for an answered run: AS, holder, covering prefix and
+    how many prefixes the AS announces (v3.42.2). Plain text; renderers escape."""
+    brief = _asn_brief(asn)
+    parts = [f"AS{int(brief['asn'])}" if str(brief.get("asn") or "").isdigit() else "AS unknown"]
+    if brief.get("name"):
+        parts.append(str(brief["name"])[:120])
+    if brief.get("prefix"):
+        parts.append(f"prefix {str(brief['prefix'])[:64]}")
+    n = brief.get("announced_prefixes")
+    if isinstance(n, int):
+        parts.append(f"{n:,} announced prefix{'' if n == 1 else 'es'}")
+    return ", ".join(parts)
 
 
 def _posture_brief(posture: dict) -> dict:
@@ -142,6 +158,8 @@ def asm_source_status(disc: dict) -> tuple:
             "status": "answered" if asn_ok else "skipped"}
     if not asn_ok:
         ripe["note"] = asn.get("reason") or "no routing context for this run"
+    else:
+        ripe["note"] = _asn_note(asn)
     out.append(ripe)
     return out, incomplete
 

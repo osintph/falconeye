@@ -6424,14 +6424,19 @@ function feVerdictBanner(st, verdict, reasoning) {
 }
 
 // Simple paginated table. cols: [{title, width(mm), mono}]. rows: array of arrays.
-function feTable(st, cols, rows) {
+// opts.size sets the font size of the cells and the header (default 9 and 8.5);
+// the line height follows it. Column widths are the caller's, or feFitColumns'.
+function feTable(st, cols, rows, opts) {
   const doc = st.doc;
+  const size = (opts && opts.size) || 9;
+  const headSize = Math.min(8.5, size);
+  const lineH = size * 4.4 / 9;
   const headH = 6;
   const drawHeader = () => {
     feEnsure(st, headH + 6);
     doc.setFillColor(FE_PDF.fill[0], FE_PDF.fill[1], FE_PDF.fill[2]);
     doc.rect(st.M, st.y, st.contentW, headH, 'F');
-    doc.setFont(FE_PDF.SANS, 'bold'); doc.setFontSize(8.5); _c(doc, FE_PDF.muted);
+    doc.setFont(FE_PDF.SANS, 'bold'); doc.setFontSize(headSize); _c(doc, FE_PDF.muted);
     let x = st.M + 1.5;
     for (const c of cols) { doc.text(c.title, x, st.y + 4); x += c.width; }
     st.y += headH;
@@ -6439,18 +6444,18 @@ function feTable(st, cols, rows) {
   drawHeader();
   for (const r of rows) {
     const cellLines = cols.map((c, i) => {
-      doc.setFont(c.mono ? FE_PDF.MONO : FE_PDF.SANS, 'normal'); doc.setFontSize(9);
+      doc.setFont(c.mono ? FE_PDF.MONO : FE_PDF.SANS, 'normal'); doc.setFontSize(size);
       return doc.splitTextToSize(String(r[i] == null ? '' : r[i]), c.width - 3);
     });
     const nLines = Math.max(1, ...cellLines.map(l => l.length));
-    const h = Math.max(headH, nLines * 4.4 + 1.6);
+    const h = Math.max(headH, nLines * lineH + 1.6);
     if (st.y + h > st.bottom) { doc.addPage(); st.y = st.M; drawHeader(); }
     let x = st.M + 1.5;
     for (let i = 0; i < cols.length; i++) {
       const c = cols[i];
-      doc.setFont(c.mono ? FE_PDF.MONO : FE_PDF.SANS, 'normal'); doc.setFontSize(9); _c(doc, FE_PDF.ink);
+      doc.setFont(c.mono ? FE_PDF.MONO : FE_PDF.SANS, 'normal'); doc.setFontSize(size); _c(doc, FE_PDF.ink);
       let yy = st.y + 4;
-      for (const ln of cellLines[i]) { doc.text(ln, x, yy); yy += 4.4; }
+      for (const ln of cellLines[i]) { doc.text(ln, x, yy); yy += lineH; }
       x += c.width;
     }
     doc.setDrawColor(FE_PDF.rule[0], FE_PDF.rule[1], FE_PDF.rule[2]); doc.setLineWidth(0.15);
@@ -6458,6 +6463,66 @@ function feTable(st, cols, rows) {
     st.y += h;
   }
   st.y += 2;
+}
+
+/* Column widths from the content, so no value breaks in the middle (v3.42.2).
+ *
+ * Each column has a kind:
+ *   nowrap  every cell stays on one line (an address, "AS16276", "140.6 ms")
+ *   words   cells wrap only at spaces, so the column is at least its longest word
+ *   any     cells may wrap anywhere (a long hostname); at least `min` mm
+ * The header title is never split either. Space left over goes to the words
+ * and any columns, up to their longest line, then to the last column. When the
+ * minimums do not fit the content width at the given size, the size steps down
+ * by 0.5 pt to 6 pt; below that the columns are scaled to fit (a value may then
+ * break, which only a cell over about 50 mm of unbroken text can cause).
+ * Returns { cols (with width), size }. */
+const FE_FIT_PAD = 3.6;   // feTable wraps at width - 3; 0.6 mm more absorbs rounding
+function feFitColumns(st, cols, rows, opts) {
+  const doc = st.doc;
+  let size = (opts && opts.size) || 9;
+  const minSize = 6;
+  const measure = (text, c, sz) => {
+    doc.setFont(c.mono ? FE_PDF.MONO : FE_PDF.SANS, 'normal'); doc.setFontSize(sz);
+    return doc.getTextWidth(text);
+  };
+  const plan = sz => cols.map((c, i) => {
+    doc.setFont(FE_PDF.SANS, 'bold'); doc.setFontSize(Math.min(8.5, sz));
+    const head = doc.getTextWidth(c.title) + FE_FIT_PAD;
+    let natural = head, longestWord = head;
+    for (const r of rows) {
+      const v = String(r[i] == null ? '' : r[i]);
+      natural = Math.max(natural, measure(v, c, sz) + FE_FIT_PAD);
+      if (c.kind === 'words') {
+        for (const w of v.split(/\s+/)) if (w) longestWord = Math.max(longestWord, measure(w, c, sz) + FE_FIT_PAD);
+      }
+    }
+    const min = c.kind === 'nowrap' ? natural
+      : c.kind === 'words' ? longestWord
+      : Math.min(natural, Math.max(head, c.min || 18));
+    return { min, natural };
+  });
+  let p = plan(size);
+  while (p.reduce((a, x) => a + x.min, 0) > st.contentW && size > minSize) {
+    size = Math.max(minSize, size - 0.5);
+    p = plan(size);
+  }
+  let widths = p.map(x => x.min);
+  const total = widths.reduce((a, w) => a + w, 0);
+  if (total > st.contentW) {
+    widths = widths.map(w => w * st.contentW / total);
+  } else {
+    let spare = st.contentW - total;
+    const want = p.map((x, i) => cols[i].kind === 'nowrap' ? 0 : x.natural - x.min);
+    const wanted = want.reduce((a, w) => a + w, 0);
+    if (wanted > 0) {
+      const share = Math.min(1, spare / wanted);
+      widths = widths.map((w, i) => w + want[i] * share);
+      spare -= wanted * share;
+    }
+    widths[widths.length - 1] += spare;
+  }
+  return { cols: cols.map((c, i) => ({ ...c, width: widths[i] })), size };
 }
 
 // Footer stamped on every page after the body is fully laid out.
@@ -8770,6 +8835,7 @@ function rmPaintRoute(base, data, points, opts) {
       .style('max-width', '280px');
   }
 
+  const drawn = [];
   clusters.forEach((c, i) => {
     // On the globe a marker on the far side is not drawn; numbering still
     // counts it, so a marker keeps its number in both views.
@@ -8801,16 +8867,57 @@ function rmPaintRoute(base, data, points, opts) {
       circle.style('cursor', 'pointer')
         .on('click', (event) => { event.stopPropagation(); opts.onSelect(hopsHere[hopsHere.length - 1]); });
     }
+    drawn.push({ c, i, multi, r: (c.isOrigin ? 6 : (multi ? 7 : 4.5)) * scale });
+  });
+
+  // Labels go on in a second pass, over every marker, so no marker drawn later
+  // can cover part of one (v3.42.1 left a stray "-" where a hop number sat
+  // under a cluster badge). A cluster's count sits inside its own badge; any
+  // other label takes the first spot beside its marker that touches no marker,
+  // and is left out when there is none (the number is in the tooltip and the
+  // table).
+  const circles = drawn.map(d => ({ x: d.c.x, y: d.c.y, r: d.r }));
+  for (const d of drawn) {
+    const { c, i, multi } = d;
+    const text = c.isOrigin ? 'you' : (multi ? String(c.members.length) : String(i));
+    const size = (multi ? 8 : 9) * scale;
+    const spot = multi ? { x: c.x, y: c.y + 3 * scale, anchor: 'middle' }
+      : rmLabelSpot(c, circles.filter(o => o.x !== c.x || o.y !== c.y), text, size, scale);
+    if (!spot) continue;
     g.append('text')
-      .attr('x', c.x + (multi ? 0 : 7 * scale)).attr('y', c.y + (multi ? 3 * scale : -6 * scale))
-      .attr('text-anchor', multi ? 'middle' : 'start')
+      .attr('x', spot.x).attr('y', spot.y)
+      .attr('text-anchor', spot.anchor)
       .attr('fill', multi ? '#0a0a0a' : '#e5e7eb')
-      .attr('font-size', (multi ? 8 : 9) * scale + 'px')
+      .attr('font-size', size + 'px')
       .attr('font-family', 'ui-monospace, Menlo, monospace')
       .attr('font-weight', multi ? 'bold' : 'normal')
-      .text(c.isOrigin ? 'you' : (multi ? String(c.members.length) : String(i)));
-  });
+      .text(text);
+  }
   return clusters;
+}
+
+/* Where a marker's label goes: above right, below right, above left or below
+ * left of the marker, the first whose box touches none of `others` (circles
+ * {x, y, r}); null when all four do. The box is estimated from the monospace
+ * advance (0.6 em) and the font size. */
+function rmLabelSpot(c, others, text, size, scale) {
+  const w = text.length * size * 0.6, asc = size * 0.8, desc = size * 0.25;
+  const spots = [
+    { x: c.x + 7 * scale, y: c.y - 6 * scale, anchor: 'start' },
+    { x: c.x + 7 * scale, y: c.y + 6 * scale + asc, anchor: 'start' },
+    { x: c.x - 7 * scale, y: c.y - 6 * scale, anchor: 'end' },
+    { x: c.x - 7 * scale, y: c.y + 6 * scale + asc, anchor: 'end' },
+  ];
+  for (const s of spots) {
+    const x0 = s.anchor === 'start' ? s.x : s.x - w, x1 = x0 + w;
+    const y0 = s.y - asc, y1 = s.y + desc;
+    const hit = others.some(o => {
+      const nx = Math.max(x0, Math.min(o.x, x1)), ny = Math.max(y0, Math.min(o.y, y1));
+      return (nx - o.x) ** 2 + (ny - o.y) ** 2 < (o.r + 1 * scale) ** 2;
+    });
+    if (!hit) return s;
+  }
+  return null;
 }
 
 /* "1 marker", "2 markers", "0 hops": the count and its noun, singular only for one. */
@@ -9742,6 +9849,37 @@ function rmExportJson() {
    built in the browser, nothing written to disk on the server, and every
    string routed through the Latin-1 sanitiser in fePdfNew so no glyph renders
    as a blank gap. */
+/* The PDF hop table. Widths come from the content (feFitColumns): an address,
+ * an RTT, a loss figure, a source tag and an AS number never break; Location,
+ * Source and Notes wrap only at spaces; a long hostname may wrap anywhere.
+ * Up to v3.42.1 the widths were fixed and "AS16276" printed as "AS162 / 76". */
+function rmPdfHopTable(st, data) {
+  const rows = (data.hops || []).map(h => [
+    String(h.hop),
+    h.address || '-',
+    h.hostname || '-',
+    h.min_rtt_ms == null ? '-' : h.min_rtt_ms.toFixed(1) + ' ms',
+    h.loss_pct == null ? '-' : h.loss_pct + '%',
+    h.place || '-',
+    h.source + (h.ip_provider === 'dbip' ? ' (DB-IP)' : (h.ip_provider === 'ripestat' ? ' (RIPEstat)' : '')),
+    h.asn ? 'AS' + Number(h.asn) : '-',
+    (h.annotations || []).join('; ') || '-',
+  ]);
+  const fit = feFitColumns(st, [
+    { title: 'Hop', kind: 'nowrap' },
+    { title: 'IP', kind: 'nowrap', mono: true },
+    { title: 'Hostname', kind: 'any', mono: true, min: 24 },
+    { title: 'RTT', kind: 'nowrap' },
+    { title: 'Loss', kind: 'nowrap' },
+    { title: 'Location', kind: 'words' },
+    { title: 'Source', kind: 'words' },
+    { title: 'ASN', kind: 'nowrap' },
+    { title: 'Notes', kind: 'words' },
+  ], rows);
+  feTable(st, fit.cols, rows, { size: fit.size });
+  return fit;
+}
+
 async function rmExportPdf() {
   if (!_rmLast) return;
   if (!fePdfReady()) { alert('PDF library did not load, reload the page and try again.'); return; }
@@ -9820,33 +9958,7 @@ async function rmExportPdf() {
     }
 
     feHeading(st, 'Hops');
-    feTable(st, [
-      // The content width is 174 mm (A4 less 18 mm margins). Up to v3.41.0 the
-      // fixed columns took 173 of it and Notes was left 1 mm, one letter per
-      // line; Notes now keeps about 26 mm.
-      { title: 'Hop', width: 8 },
-      { title: 'IP', width: 25, mono: true },
-      { title: 'Hostname', width: 34, mono: true },
-      { title: 'RTT', width: 13 },
-      { title: 'Loss', width: 10 },
-      { title: 'Location', width: 26 },
-      { title: 'Source', width: 18 },
-      { title: 'ASN', width: 14 },
-      { title: 'Notes', width: 0 },
-    ].map((c, i, all) => i === all.length - 1
-        ? { ...c, width: st.contentW - all.slice(0, -1).reduce((a, x) => a + x.width, 0) }
-        : c),
-      data.hops.map(h => [
-        h.hop,
-        h.address || '-',
-        h.hostname || '-',
-        h.min_rtt_ms == null ? '-' : h.min_rtt_ms.toFixed(1) + ' ms',
-        h.loss_pct == null ? '-' : h.loss_pct + '%',
-        h.place || '-',
-        h.source + (h.ip_provider === 'dbip' ? ' (DB-IP)' : (h.ip_provider === 'ripestat' ? ' (RIPEstat)' : '')),
-        h.asn ? 'AS' + Number(h.asn) : '-',
-        (h.annotations || []).join('; ') || '-',
-      ]));
+    rmPdfHopTable(st, data);
 
     const unlocated = data.hops.filter(h => h.lat == null);
     feHeading(st, 'Hops not drawn');

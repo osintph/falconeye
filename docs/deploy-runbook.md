@@ -1721,6 +1721,22 @@ RIPEstat URL, and is not a setting. `tests/unit/test_ripestat_sourceapp.py`
 fails if any other module spells out a RIPEstat data URL, and records every
 request each tool sends to check the identifier.
 
+Attack Surface ASN context (v3.42.2): up to v3.42.1 discovery passed no cache
+connection to the ASN lookup, the cache read raised, and every run reported
+RIPEstat as skipped ("RIPEstat did not return routing context"), without asking
+for the AS overview or the announced prefixes. Discovery now opens the shared
+`asn_intel_cache` table (`asn_intel.open_cache()`, the same 24-hour cache IP
+Reputation uses), the lookup treats a missing connection as no cache, and the
+RIPEstat row of a run names the AS, its holder, the covering prefix and the
+announced prefix count. Phishing Hunt asks RIPEstat only for each candidate's
+hosting AS number (`network-info`), which it clusters by; it never asked for
+the AS overview. To see the ASN cache fill after a scan:
+
+```bash
+sudo sqlite3 /opt/falconeye/data/falconeye.db \
+  "SELECT cache_key, fetched_at FROM asn_intel_cache ORDER BY fetched_at DESC LIMIT 5"
+```
+
 To print the URL and query the server builds (nothing is sent):
 
 ```bash

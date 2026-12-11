@@ -81,7 +81,20 @@ def _init_cache():
 _init_cache()
 
 
-def _get_cached(db: sqlite3.Connection, key: str) -> dict | None:
+def open_cache() -> sqlite3.Connection:
+    """A connection to the ASN cache for callers outside a request (Attack
+    Surface discovery, v3.42.2). The caller closes it."""
+    conn = sqlite3.connect(DB_PATH, timeout=15)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+# A missing cache connection means "no cache", never a failed lookup: up to
+# v3.42.1 Attack Surface passed None, the cache read raised, and the AS overview
+# and announced prefixes were lost every time without a word.
+def _get_cached(db: sqlite3.Connection | None, key: str) -> dict | None:
+    if db is None:
+        return None
     row = db.execute(
         "SELECT response_json, fetched_at FROM asn_intel_cache WHERE cache_key = ?", (key,)
     ).fetchone()
@@ -95,7 +108,9 @@ def _get_cached(db: sqlite3.Connection, key: str) -> dict | None:
     return json.loads(row["response_json"])
 
 
-def _store_cache(db: sqlite3.Connection, key: str, data: dict) -> None:
+def _store_cache(db: sqlite3.Connection | None, key: str, data: dict) -> None:
+    if db is None:
+        return
     db.execute(
         "INSERT OR REPLACE INTO asn_intel_cache (cache_key, response_json, fetched_at) VALUES (?, ?, CURRENT_TIMESTAMP)",
         (key, json.dumps(data)),

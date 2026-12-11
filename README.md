@@ -2,7 +2,7 @@
 
 **Free, self-hosted OSINT investigator's toolkit.** 21 investigative tabs in one interface: Counterparty Check (is the organisation behind an email domain consistent with what it claims), Case File (pin results from any tab, hash them, time-stamp the case with RFC 3161 and export it for offline verification), crypto wallet tracing, phishing kit fingerprinting, domain intelligence, Telegram OSINT, IP reputation, email header forensics with LLM-powered scam detection, Google dork generation, suspicious script deobfuscation, URL expansion and redirect chain analysis, QR code decoding, company dossiers, reverse image search, username enumeration across 965 platforms, Have I Been Pwned breach checks, global + PH/SEA ransomware victim tracking, attack surface management for domains you control, phishing domain hunting for brand impersonation, traceroute mapping (Route Map), and a fictional sock-puppet persona generator with dossier export. Eleven of the tabs are also exposed as MCP tools for Claude Code and Claude Desktop. The home page carries a Philippines-focused threat pulse and a curated news strip. The IP Reputation and Email Header tabs also compose abuse reports to the responsible provider (RDAP contact lookup, with optional Mailgun send).
 
-Current version: **3.42.1**
+Current version: **3.42.2**
 
 Live instance: [falconeye.osintph.info](https://falconeye.osintph.info)
 
@@ -114,7 +114,7 @@ Compose-and-copy works out of the box. Enabling send requires reporter-identity 
 
 ## Security posture
 
-FalconEye is a public, unauthenticated OSINT tool with no login. The following controls are in place as of v3.42.1:
+FalconEye is a public, unauthenticated OSINT tool with no login. The following controls are in place as of v3.42.2:
 
 **SSRF prevention (Phishing Scanner + URL Expander).** All user-supplied URLs pass through the shared `safe_fetch` primitives before any HTTP request is made. `safe_fetch` resolves and validates every hop in a redirect chain independently against the IANA IPv4 and IPv6 special-purpose address registries, row by row, in `safe_fetch`'s own table (v3.41.0): every block the registries do not mark globally reachable (among them 0.0.0.0/8, 10/8, 100.64.0.0/10 CGNAT, 127/8, 169.254/16, 172.16/12, 192.0.0.0/24, 192.88.99.0/24, 192.168/16, 198.18.0.0/15, 240/4, ::1, fc00::/7, fe80::/10, 2001:db8::/32, 3fff::/20, 5f00::/16), multicast, and every IPv6 form that carries an IPv4 address (IPv4-mapped ::ffff:0:0/96, IPv4-compatible ::/96, IPv4-translated, NAT64 64:ff9b::/96, 6to4 2002::/16, Teredo 2001::/32), refused whole rather than unwrapped. The answer no longer depends on the Python version's `ipaddress` tables, which changed in 3.12.4 and 3.13; `tests/unit/test_ssrf_iana.py` checks every registry row against vendored copies of the registries. The URL Expander re-runs this check (`resolve_and_check`) at the start of every hop and before its per-hop TLS grab, and rejects embedded userinfo; it does not add a second SSRF implementation. TLS certificate verification is enforced on all outbound fetches (`verify=True`). Response bodies are streamed and size-capped (10 MB by default, 2 MB per hop in the URL Expander) so a target cannot choose how much memory a fetch costs. Fixed-host API calls (Shodan, RDAP, Telegram, etc.) are not routed through `safe_fetch` as they are not SSRF surfaces.
 
@@ -271,7 +271,7 @@ is the reference; the runbook follows it step for step.
 One command, on the box:
 
 ```bash
-sudo /opt/falconeye/app_src/scripts/upgrade.sh v3.42.1     # a specific tag
+sudo /opt/falconeye/app_src/scripts/upgrade.sh v3.42.2     # a specific tag
 sudo /opt/falconeye/app_src/scripts/upgrade.sh             # the newest tag
 sudo /opt/falconeye/app_src/scripts/upgrade.sh --dry-run   # show, change nothing
 ```
@@ -292,8 +292,8 @@ time-stamps, and that the MCP server lists all 11 tools. It lists the
 `.env.example` variables your `.env` does not set (their defaults apply). If a
 check fails, it stops with the rollback command already filled in. Tested from
 3.41.0 to 3.42.0 on a clean Ubuntu 24.04 VM before release, including the DB-IP
-download, its checks and the monthly timer. 3.42.1 changes no script, package or
-setting, so the VM test was not repeated for it.
+download, its checks and the monthly timer. 3.42.1 and 3.42.2 change no script, package or
+setting, so the VM test was not repeated for them.
 
 **Upgrading from 3.39.0 or 3.40.0 as root from an account that does not own
 `/opt/falconeye/app_src`** (logged in as root, or `sudo` from another admin
@@ -341,7 +341,7 @@ from it and a test fails if the two disagree.
 > **v3.42.0 adds nothing to this list.** The DB-IP Lite files in
 > `ROUTEMAP_DBIP_DIR` (`data/dbip/`) are downloaded again by the monthly
 > `falconeye-dbip.timer` and by every upgrade, so they are deliberately not backed up.
-> v3.42.1 adds nothing either.
+> v3.42.1 and v3.42.2 add nothing either.
 
 **Essential** means losing it loses something this repository plus a working
 afternoon cannot recreate. **Convenience** means it can be rebuilt, at the cost
@@ -451,7 +451,7 @@ Neither feature needs a key. Every variable is in `.env.example` with its defaul
 | `LLM_CASE_SUMMARY_ENABLED` | `false` | The optional cited LLM summary |
 | `LLM_CASE_SUMMARY_PER_DAY` | `10` | Summaries per client IP per day |
 
-v3.40.1 adds no variable. v3.40.2 adds one, outside these two features: `CLOUDFLARE_IPS_REFRESH` (default `true`), which turns the daily Cloudflare range refresh off on a deployment that is not behind Cloudflare (see Origin protection). v3.40.3 adds none, but changes what `ASM_MCP_OPERATOR` means: it only turns on the MCP Attack Surface route, and no longer authorizes operator scans by itself (see the MCP server note under Security). v3.41.0 adds none. v3.42.0 adds three, for the Route Map's offline IP databases (DB-IP Lite City and ASN): `ROUTEMAP_DBIP_ENABLED` (default `true`; `false` stops the downloads and the timer and places hops through RIPEstat alone, as before), `ROUTEMAP_DBIP_DIR` (default `/opt/falconeye/data/dbip`) and `ROUTEMAP_DBIP_MAX_AGE_DAYS` (default `75`, the oldest build date the download check accepts). v3.42.1 adds none: the RIPEstat identifier `sourceapp=falconeye` is fixed, one value per project as RIPE NCC asked, and is not a setting.
+v3.40.1 adds no variable. v3.40.2 adds one, outside these two features: `CLOUDFLARE_IPS_REFRESH` (default `true`), which turns the daily Cloudflare range refresh off on a deployment that is not behind Cloudflare (see Origin protection). v3.40.3 adds none, but changes what `ASM_MCP_OPERATOR` means: it only turns on the MCP Attack Surface route, and no longer authorizes operator scans by itself (see the MCP server note under Security). v3.41.0 adds none. v3.42.0 adds three, for the Route Map's offline IP databases (DB-IP Lite City and ASN): `ROUTEMAP_DBIP_ENABLED` (default `true`; `false` stops the downloads and the timer and places hops through RIPEstat alone, as before), `ROUTEMAP_DBIP_DIR` (default `/opt/falconeye/data/dbip`) and `ROUTEMAP_DBIP_MAX_AGE_DAYS` (default `75`, the oldest build date the download check accepts). v3.42.1 adds none: the RIPEstat identifier `sourceapp=falconeye` is fixed, one value per project as RIPE NCC asked, and is not a setting. v3.42.2 adds none.
 
 ---
 
@@ -536,10 +536,10 @@ pytest tests/ -v
 or Ubuntu's `nodejs`, standard library only) or, on a Mac, JavaScriptCore. With
 neither it is skipped, and `scripts/upgrade.sh` and `provision.sh` warn about it.
 
-Expected baseline on v3.42.1, full suite, nothing ignored:
+Expected baseline on v3.42.2, full suite, nothing ignored:
 
-- **macOS, Python 3.12, a dev venv with the optional packages: 2640 passed, 13 skipped.** The 13 skips need material that is not in the repository: two JPEG EXIF fixtures (`tests/image_search/test_exif.py`), nine tests against real kit bundles (set `FALCONEYE_KIT_BUNDLES`), and two live smoke tests (set `FALCONEYE_LIVE_SMOKE=1`). A machine with the Route Map desktop app's DB-IP files also runs the download checks against them; elsewhere that test skips.
-- **Ubuntu 24.04, the app venv `provision.sh` builds: 2625 passed, 28 skipped.** The same 13, the real DB-IP files check, plus 10 that need packages the production venv does not carry (`pypdf` 5, `holehe` 2, the MCP SDK 3, which lives in the separate MCP venv) and 4 kit-scope cases that need a live kit source file kept outside git. Measured on a clean Ubuntu 24.04 arm64 VM on 2026-12-10 for v3.42.0 (provisioned at 3.41.0, upgraded with `upgrade.sh`), run as the checkout's owner (run as root, git refuses the tree and two git-based tests skip). v3.40.2 matched on arm64 and x86_64. v3.42.1 adds 20 (19 new tests and the dash check's case for `app/ripestat.py`), none needing anything the Ubuntu venv lacks (Node is there), so its figure is the measured v3.42.0 one plus 20; it was not measured again on a VM.
+- **macOS, Python 3.12, a dev venv with the optional packages: 2650 passed, 13 skipped.** The 13 skips need material that is not in the repository: two JPEG EXIF fixtures (`tests/image_search/test_exif.py`), nine tests against real kit bundles (set `FALCONEYE_KIT_BUNDLES`), and two live smoke tests (set `FALCONEYE_LIVE_SMOKE=1`). A machine with the Route Map desktop app's DB-IP files also runs the download checks against them; elsewhere that test skips.
+- **Ubuntu 24.04, the app venv `provision.sh` builds: 2635 passed, 28 skipped.** The same 13, the real DB-IP files check, plus 10 that need packages the production venv does not carry (`pypdf` 5, `holehe` 2, the MCP SDK 3, which lives in the separate MCP venv) and 4 kit-scope cases that need a live kit source file kept outside git. Measured on a clean Ubuntu 24.04 arm64 VM on 2026-12-10 for v3.42.0 (provisioned at 3.41.0, upgraded with `upgrade.sh`), run as the checkout's owner (run as root, git refuses the tree and two git-based tests skip). v3.40.2 matched on arm64 and x86_64. v3.42.1 adds 20 (19 new tests and the dash check's case for `app/ripestat.py`), none needing anything the Ubuntu venv lacks (Node is there), so its figure is the measured v3.42.0 one plus 20; it was not measured again on a VM. v3.42.2 adds 10 more (Route Map PDF table, map labels, Attack Surface ASN), all run on Ubuntu too, so its figure is v3.42.0's plus 30, also not measured again on a VM.
 
 The Case File XSS test runs in both (Node on Ubuntu, Node or JavaScriptCore on macOS).
 

@@ -208,3 +208,79 @@ def test_nothing_about_the_visitor_goes_with_the_request(recorder):
     for r in _ripestat_requests(recorder):
         assert set(parse_qs(urlsplit(str(r.url)).query)) == {"resource", "sourceapp"}
         assert "cookie" not in {k.lower() for k in r.headers}
+
+
+# ------------------------------------------- v3.42.2: Attack Surface ASN ---
+
+def _clear_asn_cache():
+    from app.ip_sources import asn_intel
+    db = asn_intel.open_cache() if hasattr(asn_intel, "open_cache") else None
+    if db is None:
+        import sqlite3 as _s
+        from app.config import DB_PATH
+        db = _s.connect(DB_PATH)
+    db.execute("DELETE FROM asn_intel_cache")
+    db.commit()
+    db.close()
+
+
+def test_attack_surface_discovery_carries_the_as_overview_and_prefixes(recorder, monkeypatch):
+    """Up to v3.42.1 discovery passed no cache database, the cache read raised,
+    and the result was always 'RIPEstat did not return routing context'."""
+    from app.asm import discovery
+
+    async def first_ip(domain):
+        return "1.1.1.1"
+    monkeypatch.setattr(discovery, "_first_resolved_ip", first_ip)
+    _clear_asn_cache()
+    asn = asyncio.run(discovery.discover("example.com"))["asn"]
+    assert asn.get("available") is True, asn
+    assert asn["asn"] == 13335 and asn["name"] == "CLOUDFLARENET"
+    assert asn["description"] == "Cloudflare, Inc."
+    assert asn["prefixes"]["count"] == 1 and asn["prefixes"]["list"]
+    _assert_all_identified(recorder, {"network-info", "as-overview", "announced-prefixes"})
+
+
+def test_the_asn_lookup_without_a_cache_still_returns_everything(recorder):
+    """No cache connection means no cache, never a lost AS overview."""
+    from app.ip_sources import asn_intel
+
+    async def go():
+        async with httpx.AsyncClient() as c:
+            return await asn_intel.fetch(c, None, "1.1.1.1")
+    core = asyncio.run(go())
+    assert core.get("available") is True and core["name"] == "CLOUDFLARENET"
+    assert core["prefixes"]["count"] == 1
+    _assert_all_identified(recorder, {"network-info", "as-overview", "announced-prefixes"})
+
+
+def test_phishing_hunt_hosting_asn_lookup(recorder):
+    """Phishing Hunt asks only network-info, for the hosting AS number it
+    clusters candidates by; it carries the identifier too."""
+    from app.ip_sources import asn_intel
+
+    async def go():
+        async with httpx.AsyncClient() as c:
+            return await asn_intel.fetch_network_info(c, "1.1.1.1")
+    assert asyncio.run(go()) == (13335, "1.1.1.0/24")
+    _assert_all_identified(recorder, {"network-info"})
+
+
+def test_attack_surface_status_and_summary_name_the_as():
+    """The RIPEstat row of an answered run says which AS, its holder, the
+    covering prefix and the announced prefix count; text only, renderers escape."""
+    from app.asm import report
+    disc = {"sources": {}, "asn": {"available": True, "asn": 13335, "name": "CLOUDFLARENET",
+                                   "description": "<script>alert(1)</script>",
+                                   "covering_prefix": "1.1.1.0/24",
+                                   "prefixes": {"count": 1234, "list": [], "truncated": True}}}
+    status, _ = report.asm_source_status(disc)
+    ripe = next(s for s in status if s["source"] == "RIPEstat")
+    assert ripe["status"] == "answered"
+    assert ripe["note"] == "AS13335, <script>alert(1)</script>, prefix 1.1.1.0/24, 1,234 announced prefixes"
+    assert report._asn_brief(disc["asn"])["announced_prefixes"] == 1234
+    # both renderers escape the note
+    app_js = (ROOT / "app" / "static" / "app.js").read_text()
+    assert "escapeHtml(s.note)" in app_js
+    pdf = (ROOT / "app" / "pdf" / "report.py").read_text()
+    assert '_esc(s["note"])' in pdf

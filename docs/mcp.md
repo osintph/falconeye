@@ -131,6 +131,15 @@ beyond the address, prefix or AS number being looked up. No tool's input or
 output changed. The `ip_reputation` and `domain_intel` cache keys move to logic
 version 2, so a result cached by 3.42.0 is fetched again once.
 
+**`asm_discover` ASN context (v3.42.2).** Up to v3.42.1 the RIPEstat entry in
+every run's `source_status` was `skipped` ("RIPEstat did not return routing
+context"): a missing cache connection made the AS overview and announced
+prefixes fail without a word. It is now `answered`, with a `note` such as
+"AS13335, Cloudflare, Inc., prefix 1.1.1.0/24, 1,234 announced prefixes". The
+note is plain text from RIPEstat; a client that renders it as HTML must escape
+it, as the tab and the PDF do. `ip_reputation` moves to logic version 3 (its
+result is unchanged).
+
 **What `asm_discover` leaves behind (v3.39.0).** It runs through the normal job
 row (an operator scan with credentials, an owner scan with a grant), so once it finishes the `asm_scans` row and the audit
 row hold the domain only as HMAC-SHA256 under `FE_HASH_KEY`, as for a scan from

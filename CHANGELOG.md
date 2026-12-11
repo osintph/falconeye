@@ -5,6 +5,73 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [3.42.2] - 2026-12-11
+
+Route Map PDF and PNG layout fixes, and the Attack Surface ASN context that
+never came through. No new setting, package or script step.
+
+### Fixed
+
+- **Route Map PDF: no value breaks in the middle.** The hop table had fixed
+  column widths, and the live 3.42.1 report printed "AS16276" as "AS162 / 76",
+  "15.235.184.1" as "15.235.184. / 1" and "140.6 ms" as "140.6 / ms". The widths
+  now come from the content (`feFitColumns`): Hop, IP, RTT, Loss and ASN never
+  wrap; Location, Source and Notes wrap only at spaces; a long hostname may wrap
+  anywhere. When a long IPv6 address does not fit at 9 pt the table steps down
+  by half a point (to 6 pt at the least) rather than breaking it. The 16-hop
+  sample and a 17-hop server trace each still give a 3-page report.
+- **Route Map PNG: no stray label beside a cluster.** A single marker's number
+  sat above right of it and a cluster badge drawn later covered all but a "-".
+  Labels are now drawn after every marker, each at the first of four spots
+  beside its marker that touches no marker, and left out when there is none
+  (the number stays in the tooltip and the table). The screen map shares the
+  code.
+- **Attack Surface: the AS overview and announced prefixes come through.** Up
+  to 3.42.1 discovery passed no cache connection to the ASN lookup, the cache
+  read raised before any request, and every run reported RIPEstat as skipped
+  ("RIPEstat did not return routing context"). Discovery now uses the shared
+  24-hour ASN cache, the lookup treats a missing connection as no cache, and
+  the RIPEstat row of a run (tab, PDF and `asm_discover`) names the AS, its
+  holder, the covering prefix and the announced prefix count. This means a scan
+  now actually sends RIPEstat the `as-overview` and `announced-prefixes`
+  requests it was always meant to, for the apex's AS number, with
+  `sourceapp=falconeye`.
+- **Phishing Hunt** asks RIPEstat only for each candidate's hosting AS number
+  (`network-info`), which it clusters candidates by. It never asked for an AS
+  overview, so nothing was lost there; a test now pins that request and its
+  identifier.
+
+### Changed
+
+- Privacy policy: the RIPEstat paragraph says what Attack Surface and Phishing
+  Hunt send (the first resolved IP address and its AS number; never the domain).
+- `IP_INTEL_LOGIC_VERSION` is 3: `app/ip_sources/asn_intel.py` changed, which
+  the cache guard hashes. IP Reputation results are unchanged.
+
+### Tests
+
+- `tests/unit/test_routemap_pdf_table.py` (3): the real table code and the
+  vendored jsPDF under Node, on a 17-hop trace with IPv6 addresses up to the
+  39-character form, a 32-bit AS number and 100% loss: every Hop, IP, RTT,
+  Loss and ASN cell is one line, Location, Source and Notes break only at
+  spaces, the columns fill the page exactly; a 16-hop IPv4 table keeps 9 pt
+  and fits one page; the three values that broke on the live report stay
+  whole. On the 3.42.1 code jsPDF splits "AS16276" at the old 14 mm column into
+  "AS162" and "76".
+- `tests/unit/test_routemap_map_labels.py` (3): the real `rmPaintRoute` under
+  Node with a recording d3 stand-in, on the layout of the live trace, at screen
+  and export scale: labels come after every marker and none touches one; a
+  boxed-in label is left out. Fails on the 3.42.1 code (all 3).
+- `tests/unit/test_ripestat_sourceapp.py` (+4): Attack Surface discovery
+  returns the AS name, holder and prefix count and sends `as-overview` and
+  `announced-prefixes` with the identifier; the ASN lookup without a cache
+  connection still returns everything; the Hunt request; the RIPEstat note,
+  with a hostile holder name, is plain text that both renderers escape. The
+  first two fail on the 3.42.1 code with the live symptom.
+- Baselines: macOS 2650 passed, 13 skipped. Ubuntu 24.04 2635 passed, 28
+  skipped: the measured 3.42.0 figure plus the 30 tests added since, not
+  measured again on a VM.
+
 ## [3.42.1] - 2026-12-11
 
 RIPEstat requests identify FalconEye, two Route Map wording and Case File

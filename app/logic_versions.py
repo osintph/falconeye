@@ -23,7 +23,10 @@ History
                                  the result is unchanged, the guard asks for a
                                  bump on any change to the files it hashes)
   DOMAIN_INTEL_LOGIC_VERSION  2  v3.42.1 (same)
+  IP_INTEL_LOGIC_VERSION      3  v3.42.2 (the ASN lookup treats a missing cache
+                                 connection as no cache; IP Reputation always
+                                 passes one, so its result is unchanged)
 """
 
-IP_INTEL_LOGIC_VERSION = 2
+IP_INTEL_LOGIC_VERSION = 3
 DOMAIN_INTEL_LOGIC_VERSION = 2
