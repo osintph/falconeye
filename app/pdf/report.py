@@ -72,23 +72,18 @@ def _styles():
         "small": ParagraphStyle("small", fontName="DejaVu", fontSize=7.5, leading=10, textColor=MUTED),
         "h2": ParagraphStyle("h2", fontName="DejaVu-Bold", fontSize=12, textColor=AMBER,
                              spaceBefore=12, spaceAfter=5, leading=15),
-        "cell": ParagraphStyle("cell", fontName="DejaVu", fontSize=7.6, leading=9.5, textColor=INK),
-        "cellh": ParagraphStyle("cellh", fontName="DejaVu-Bold", fontSize=7.4, leading=9.5, textColor=MUTED),
-        # Character-level wrap so a long domain or date wraps inside the cell and is
-        # never truncated.
-        "cellw": ParagraphStyle("cellw", fontName="DejaVu", fontSize=7.6, leading=9.5,
-                                textColor=INK, wordWrap="CJK"),
     }
 
 
-def _sev_para(s, st):
+def _sev_cell(s):
+    """(plain, markup) for a severity, for fit_table."""
     c = SEV.get(s, MUTED).hexval()[2:]
-    return Paragraph(f'<font color="#{c}"><b>{s.upper()}</b></font>', st["cell"])
+    return (s.upper(), f'<font color="#{c}"><b>{_esc(s.upper())}</b></font>')
 
 
-def _verdict_para(v, st):
+def _verdict_cell(v):
     c = VERDICT.get(v, MUTED).hexval()[2:]
-    return Paragraph(f'<font color="#{c}"><b>{(v or "").title()}</b></font>', st["cell"])
+    return ((v or "").title(), f'<font color="#{c}"><b>{_esc((v or "").title())}</b></font>')
 
 
 def _canvas_factory(domain, gen_utc, engagement):
@@ -135,26 +130,151 @@ def _canvas_factory(domain, gen_utc, engagement):
     return NumberedCanvas
 
 
-def _kv_table(rows, st, widths):
-    t = Table(rows, colWidths=widths)
-    t.setStyle(TableStyle([("FONT", (0, 0), (-1, 0), "DejaVu-Bold", 8),
-                           ("TEXTCOLOR", (0, 0), (-1, 0), MUTED),
-                           ("BACKGROUND", (0, 0), (-1, 0), FILL),
-                           ("LINEBELOW", (0, 0), (-1, -1), 0.3, RULE),
-                           ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                           ("TOPPADDING", (0, 0), (-1, -1), 3),
-                           ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]))
-    return t
+# ---------------------------------------------------------------- tables ---
+#
+# One rule for every table in these reports (v3.42.3): no value breaks inside
+# itself. Columns are sized from their content, so an IP address (IPv4 or the
+# full 39-character IPv6 form), a prefix, an AS number, a port, a short server
+# name such as "cloudflare", a score, a count, a date or a status word is never
+# split. Free text wraps only at spaces. A hostname or a URL inside free text,
+# and a column of hostnames, may wrap anywhere. When the minimum widths do not
+# fit, the type steps down from 7.6 pt to 6 pt before anything breaks; a cell
+# with several addresses puts each on its own line. Up to v3.42.2 the widths
+# were fixed and an Attack Surface report split "cloudflare" into "cloudflar" /
+# "e" and an IPv6 address after its third group.
+
+import ipaddress as _ipaddress
+import re as _re
+
+from reportlab.pdfbase.pdfmetrics import stringWidth as _sw
+
+FIT_SIZES = (7.6, 7.2, 6.8, 6.4, 6.0)
+_CELL_PAD = 3          # points, left and right
+_SLACK = 1.5           # points, absorbs rounding in ReportLab's line breaker
+_TAG_RE = _re.compile(r"<[^>]+>")
+COMFORT = 40 * mm      # see fit_widths
 
 
-def _data_table(header, rows, widths, st):
-    data = [[Paragraph(x, st["cellh"]) for x in header]] + rows
-    t = Table(data, colWidths=widths, repeatRows=1)
-    t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), FILL),
+def breakable_token(tok: str) -> bool:
+    """True for a token that may wrap anywhere: a URL or a dotted hostname. An IP
+    address or a prefix never is; nor is any other word."""
+    t = tok.strip("()[]{},;:'\"")
+    if not t:
+        return False
+    try:
+        _ipaddress.ip_network(t, strict=False)
+        return False
+    except ValueError:
+        pass
+    if "://" in t or "/" in t:
+        return True
+    return "." in t and any(c.isalpha() for c in t) and len(t) > 12
+
+
+class Col:
+    """A table column. kind: "keep" (each line of the cell stays whole),
+    "words" (wraps only at spaces; URLs and hostnames inside may wrap), "any"
+    (may wrap anywhere: hostnames, domains, URLs). A cell may be a string, a
+    list of strings (one per line, each kept whole) or (plain, markup) when the
+    cell carries colour or bold; plain is what is measured."""
+
+    def __init__(self, title, kind="words", bold=False, min_mm=18):
+        self.title, self.kind, self.bold, self.min_mm = title, kind, bold, min_mm
+
+
+def _cell_lines(v):
+    if isinstance(v, (list, tuple)) and not (len(v) == 2 and isinstance(v, tuple)):
+        return [str(x) for x in v] or ["n/a"]
+    if isinstance(v, tuple):
+        return _TAG_RE.sub("", str(v[0]).replace("<br/>", "\n")).split("\n")
+    return str(v if v is not None else "").split("\n")
+
+
+def _cell_markup(v):
+    if isinstance(v, tuple) and len(v) == 2:
+        return v[1]
+    if isinstance(v, (list, tuple)):
+        return "<br/>".join(_esc(x) for x in v) or "n/a"
+    return "<br/>".join(_esc(x) for x in str(v if v is not None else "").split("\n"))
+
+
+def fit_widths(cols, rows, avail, size, fill=True):
+    """Column widths in points at *size*: (widths, fits)."""
+    pad = 2 * _CELL_PAD + _SLACK
+    mins, nats = [], []
+    for i, c in enumerate(cols):
+        font = "DejaVu-Bold" if c.bold else "DejaVu"
+        head = max((_sw(w, "DejaVu-Bold", min(size, 7.4)) for w in c.title.split()), default=0) + pad
+        mn, nat = head, _sw(c.title, "DejaVu-Bold", min(size, 7.4)) + pad
+        for r in rows:
+            for ln in _cell_lines(r[i]):
+                lw = _sw(ln, font, size) + pad
+                nat = max(nat, lw)
+                if c.kind == "keep":
+                    mn = max(mn, lw)
+                elif c.kind == "words":
+                    for tok in ln.split():
+                        if not breakable_token(tok):
+                            mn = max(mn, _sw(tok, font, size) + pad)
+        if c.kind == "any":
+            mn = max(mn, min(nat, c.min_mm * mm))
+        mins.append(mn)
+        nats.append(max(nat, mn))
+    total = sum(mins)
+    if total > avail:
+        return mins, False
+    widths = list(mins)
+    spare = avail - total
+    # Two rounds: first every flexible column up to a comfortable width (its
+    # natural width or COMFORT, whichever is less), so one long free-text
+    # column cannot starve the others; then what is left, in proportion.
+    for cap in (lambda n: min(n, COMFORT), lambda n: n):
+        want = [0 if c.kind == "keep" else max(0.0, cap(n) - w) for c, n, w in zip(cols, nats, widths)]
+        wanted = sum(want)
+        if wanted > 0 and spare > 0:
+            share = min(1.0, spare / wanted)
+            widths = [w + x * share for w, x in zip(widths, want)]
+            spare -= wanted * share
+    if fill:
+        widths[-1] += spare
+    return widths, True
+
+
+def fit_table(cols, rows, avail=None, fill=True, header=True):
+    """A Table whose widths come from its content (see the block comment)."""
+    avail = avail if avail is not None else 174 * mm
+    size, widths, fits = FIT_SIZES[0], None, False
+    for size in FIT_SIZES:
+        widths, fits = fit_widths(cols, rows, avail, size, fill)
+        if fits:
+            break
+    if not fits:   # last resort: scale to the page; a value may then break
+        k = avail / sum(widths)
+        widths = [w * k for w in widths]
+    lead = round(size * 1.25, 2)
+    styles = {}
+    for c in cols:
+        key = (c.kind, c.bold)
+        if key not in styles:
+            styles[key] = ParagraphStyle(
+                f"fit-{c.kind}-{int(c.bold)}", fontName="DejaVu-Bold" if c.bold else "DejaVu",
+                fontSize=size, leading=lead, textColor=INK,
+                wordWrap="CJK" if c.kind == "any" else None,
+                splitLongWords=0 if c.kind == "keep" else 1)
+    head_style = ParagraphStyle("fit-head", fontName="DejaVu-Bold", fontSize=min(size, 7.4),
+                                leading=lead, textColor=MUTED)
+    data = [[Paragraph(_esc(c.title), head_style) for c in cols]] if header else []
+    for r in rows:
+        data.append([Paragraph(_cell_markup(v), styles[(c.kind, c.bold)]) for c, v in zip(cols, r)])
+    t = Table(data, colWidths=widths, repeatRows=1 if header else 0)
+    t.setStyle(TableStyle(([("BACKGROUND", (0, 0), (-1, 0), FILL)] if header else []) + [
                            ("LINEBELOW", (0, 0), (-1, -1), 0.25, RULE),
                            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                           ("LEFTPADDING", (0, 0), (-1, -1), _CELL_PAD),
+                           ("RIGHTPADDING", (0, 0), (-1, -1), _CELL_PAD),
                            ("TOPPADDING", (0, 0), (-1, -1), 2.5),
                            ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5)]))
+    t.fe_fit = {"size": size, "fits": fits, "widths": widths}
     return t
 
 
@@ -234,23 +354,17 @@ def render_report(payload: dict, out_path: str) -> None:
 
     # Source status
     el.append(Paragraph("Source status", st["h2"]))
-    srows = [[Paragraph("Source", st["cellh"]), Paragraph("Role", st["cellh"]),
-              Paragraph("Status", st["cellh"])]]
+    srows = []
     for s in payload.get("source_status", []):
         status = s.get("status", "skipped")
         c = {"answered": OKC, "failed": FAILC}.get(status, MUTED).hexval()[2:]
+        role_plain = s.get("role", "") + (f" ({s['note']})" if s.get("note") else "")
         role = _esc(s.get("role", ""))
         if s.get("note"):
             role += f' <font color="#6b7280">({_esc(s["note"])})</font>'
-        srows.append([Paragraph(_esc(s.get("source", "")), st["cell"]),
-                      Paragraph(role, st["cell"]),
-                      Paragraph(f'<font color="#{c}"><b>{status.title()}</b></font>', st["cell"])])
-    sstyle = _data_table(["", "", ""], srows[1:], [70 * mm, 50 * mm, 40 * mm], st)
-    el.append(Table([srows[0]] + srows[1:], colWidths=[70 * mm, 50 * mm, 40 * mm], repeatRows=1,
-                    style=TableStyle([("BACKGROUND", (0, 0), (-1, 0), FILL),
-                                      ("LINEBELOW", (0, 0), (-1, -1), 0.25, RULE),
-                                      ("TOPPADDING", (0, 0), (-1, -1), 3),
-                                      ("BOTTOMPADDING", (0, 0), (-1, -1), 3)])))
+        srows.append([s.get("source", ""), (role_plain, role),
+                      (status.title(), f'<font color="#{c}"><b>{status.title()}</b></font>')])
+    el.append(fit_table([Col("Source"), Col("Role"), Col("Status", "keep", bold=True)], srows))
     if payload.get("incomplete"):
         el.append(Spacer(1, 2 * mm))
         el.append(Paragraph('<font color="#b91c1c"><b>This run is INCOMPLETE.</b></font> One or '
@@ -264,18 +378,18 @@ def render_report(payload: dict, out_path: str) -> None:
     counts = payload.get("severity_counts") or {}
     if kind == "asm":
         order = ["critical", "high", "medium", "low", "info"]
-        crows = [[_sev_para(s, st), str(counts.get(s, 0))] for s in order]
+        crows = [[_sev_cell(s), str(counts.get(s, 0))] for s in order]
     else:
         order = ["likely phishing", "brand abuse", "suspicious", "brand-referencing",
                  "parked", "unknown", "unrelated"]
-        crows = [[_verdict_para(s, st), str(counts.get(s, 0))] for s in order]
-    el.append(_kv_table([["Category", "Count"]] + crows, st, [52 * mm, 22 * mm]))
+        crows = [[_verdict_cell(s), str(counts.get(s, 0))] for s in order]
+    el.append(fit_table([Col("Category", "keep", bold=True), Col("Count", "keep")], crows,
+                        avail=74 * mm, fill=False))
 
     if kind == "hunt":
         p = payload.get("pipeline") or {}
         el.append(Spacer(1, 3 * mm))
-        prows = [["Stage", "Count"],
-                 ["Discovered (before cap)", str(p.get("discovered", 0))],
+        prows = [["Discovered (before cap)", str(p.get("discovered", 0))],
                  ["Considered (after cap)", str(p.get("considered", 0))],
                  ["Registered and resolving", str(p.get("resolved", 0))],
                  ["Possibly taken down", str(p.get("taken_down", 0))],
@@ -285,7 +399,7 @@ def render_report(payload: dict, out_path: str) -> None:
                  ["Fetched and assessed", str(p.get("fetched", 0))],
                  ["Not fetched (fetch cap)", str(p.get("not_fetched", 0))],
                  ["urlscan or certificate keyword hits", str(p.get("keyword_hits", 0))]]
-        el.append(_kv_table(prows, st, [78 * mm, 22 * mm]))
+        el.append(fit_table([Col("Stage"), Col("Count", "keep")], prows, avail=100 * mm, fill=False))
 
         # Detected campaigns, at the top of the findings.
         def _group_block(c, label):
@@ -309,23 +423,19 @@ def render_report(payload: dict, out_path: str) -> None:
                 el.append(Paragraph("; ".join(meta), st["small"]))
             # Per-domain registrar data from RDAP, not a single inferred value.
             mrows = c.get("member_rows") or [{"domain": d} for d in (c.get("members") or [])]
-            hdr = ["Domain", "Registrar (RDAP)", "Registered", "Nameserver"]
-            drows = [[Paragraph(_esc(m.get("domain")), st["cellw"]),
-                      Paragraph(_esc(m.get("registrar") or "unknown"), st["cellw"]),
-                      Paragraph(_esc(m.get("reg_date") or "n/a"), st["cellw"]),
-                      Paragraph(_esc(m.get("ns") or ""), st["cellw"])] for m in mrows]
-            el.append(_data_table(hdr, drows, [44 * mm, 44 * mm, 24 * mm, 46 * mm], st))
+            drows = [[m.get("domain") or "", m.get("registrar") or "unknown",
+                      m.get("reg_date") or "n/a", m.get("ns") or ""] for m in mrows]
+            el.append(fit_table([Col("Domain", "any"), Col("Registrar (RDAP)"), Col("Registered", "keep"),
+                                 Col("Nameserver", "any")], drows))
             # By registrar, with the RDAP abuse email, so one report per registrar
             # can list all of its domains in this campaign.
             groups = c.get("registrar_groups") or []
             if groups:
                 el.append(Paragraph("By registrar (for abuse reports):", st["small"]))
-                grows = [[Paragraph(_esc(g.get("registrar") or "unknown"), st["cellw"]),
-                          Paragraph(_esc(g.get("abuse") or "no abuse email published"), st["cellw"]),
-                          Paragraph(_esc(", ".join(g.get("domains") or [])), st["cellw"])]
-                         for g in groups]
-                el.append(_data_table(["Registrar", "Abuse email (RDAP)", "Domains"],
-                                      grows, [40 * mm, 48 * mm, 70 * mm], st))
+                grows = [[g.get("registrar") or "unknown", g.get("abuse") or "no abuse email published",
+                          ", ".join(g.get("domains") or [])] for g in groups]
+                el.append(fit_table([Col("Registrar"), Col("Abuse email (RDAP)", "any"),
+                                     Col("Domains")], grows))
             # Members registered outside the burst that share no distinctive
             # attribute with it: listed here, scored on their own, not boosted.
             outs = c.get("outliers_related") or []
@@ -333,12 +443,10 @@ def render_report(payload: dict, out_path: str) -> None:
                 el.append(Paragraph(
                     "Related, outside the burst (scored on their own, not part of "
                     "the campaign):", st["small"]))
-                orows = [[Paragraph(_esc(o.get("domain")), st["cellw"]),
-                          Paragraph(_esc(o.get("registrar") or "unknown"), st["cellw"]),
-                          Paragraph(_esc(o.get("reg_date") or "n/a"), st["cellw"])]
-                         for o in outs]
-                el.append(_data_table(["Domain", "Registrar", "Registered"],
-                                      orows, [60 * mm, 60 * mm, 38 * mm], st))
+                orows = [[o.get("domain") or "", o.get("registrar") or "unknown",
+                          o.get("reg_date") or "n/a"] for o in outs]
+                el.append(fit_table([Col("Domain", "any"), Col("Registrar"), Col("Registered", "keep")],
+                                    orows))
             el.append(Spacer(1, 2 * mm))
 
         camps = payload.get("campaigns") or []
@@ -359,10 +467,8 @@ def render_report(payload: dict, out_path: str) -> None:
                    if c.get("verdict") == "brand abuse"]
         if abusers:
             el.append(Paragraph("Brand abuse (impersonation without credential capture)", st["h2"]))
-            arows = [[Paragraph(_esc(c.get("domain")), st["cellw"]),
-                      Paragraph(_esc("; ".join(c.get("evidence") or [])), st["cellw"])]
-                     for c in abusers]
-            el.append(_data_table(["Domain", "Evidence"], arows, [46 * mm, 128 * mm], st))
+            arows = [[c.get("domain") or "", "; ".join(c.get("evidence") or [])] for c in abusers]
+            el.append(fit_table([Col("Domain", "any"), Col("Evidence")], arows))
             el.append(Spacer(1, 2 * mm))
 
     # Findings (asm) or candidates (hunt)
@@ -371,19 +477,15 @@ def render_report(payload: dict, out_path: str) -> None:
         if not payload.get("findings"):
             el.append(Paragraph("No findings.", st["body"]))
         for f in payload.get("findings", []):
-            rows = [[_sev_para(f["severity"], st),
-                     Paragraph(f"<b>{_esc(f.get('title'))}</b>  <font color='#6b7280'>"
-                               f"{_esc(f.get('host') or '')}</font>", st["cell"])],
-                    ["", Paragraph(f"<b>Evidence.</b> {_esc(f.get('detail') or 'n/a')}", st["cell"])],
-                    ["", Paragraph(f"<b>Remediation.</b> {_esc(f.get('remediation') or _default_fix(f))}",
-                                   st["cell"])]]
-            ft = Table(rows, colWidths=[24 * mm, 150 * mm])
-            ft.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"),
-                                    ("LEFTPADDING", (0, 0), (-1, -1), 2),
-                                    ("TOPPADDING", (0, 0), (-1, -1), 2),
-                                    ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
-                                    ("LINEBELOW", (0, -1), (-1, -1), 0.3, RULE)]))
-            el.append(ft)
+            title = f"{f.get('title') or ''}  {f.get('host') or ''}"
+            evidence = f"Evidence. {f.get('detail') or 'n/a'}"
+            fix = f"Remediation. {f.get('remediation') or _default_fix(f)}"
+            rows = [[_sev_cell(f["severity"]),
+                     (title, f"<b>{_esc(f.get('title'))}</b>  <font color='#6b7280'>"
+                             f"{_esc(f.get('host') or '')}</font>")],
+                    ["", (evidence, f"<b>Evidence.</b> {_esc(f.get('detail') or 'n/a')}")],
+                    ["", (fix, f"<b>Remediation.</b> {_esc(f.get('remediation') or _default_fix(f))}")]]
+            el.append(fit_table([Col("Severity", "keep", bold=True), Col("Finding")], rows, header=False))
             el.append(Spacer(1, 2 * mm))
 
         el.append(Paragraph("Hosts", st["h2"]))
@@ -397,17 +499,13 @@ def render_report(payload: dict, out_path: str) -> None:
                 ports = f"reference only: CNAME to {h.get('cname') or 'third party'}"
             else:
                 ports = ", ".join(str(p) for p in (h.get("ports") or [])) or "none"
-            ips = h.get("resolved_ips") or []
-            # One address per line so an address is never wrapped mid-value.
-            ip_cell = "<br/>".join(_esc(ip) for ip in ips) if ips else "n/a"
-            rows.append([Paragraph(_esc(h.get("host")), st["cell"]),
-                         Paragraph(ip_cell, st["cell"]),
-                         Paragraph(_esc(ports), st["cell"]),
-                         Paragraph(_esc(h.get("server") or "n/a"), st["cell"]),
-                         Paragraph(_esc(_tls_brief(h.get("tls"))), st["cell"]),
-                         Paragraph(_esc(k), st["cell"])])
+            # One address per line, each kept whole.
+            ips = [str(ip) for ip in (h.get("resolved_ips") or [])] or ["n/a"]
+            rows.append([h.get("host") or "", ips, ports, h.get("server") or "n/a",
+                         _tls_brief(h.get("tls")), k])
         if rows:
-            el.append(_data_table(hdr, rows, [40 * mm, 32 * mm, 44 * mm, 16 * mm, 16 * mm, 26 * mm], st))
+            el.append(fit_table([Col(t, kd) for t, kd in zip(
+                hdr, ("any", "keep", "words", "words", "words", "keep"))], rows))
     else:
         el.append(Paragraph("Lookalike candidates", st["h2"]))
         el.append(Paragraph("Certificate and urlscan keyword hits are listed first, then by score. "
@@ -422,30 +520,28 @@ def render_report(payload: dict, out_path: str) -> None:
             agestr = f" ({age}d)" if isinstance(age, int) and age >= 0 else ""
             reg_lines = []
             if reg:
-                reg_lines.append(_esc(f"reg {reg}{agestr}"))
+                reg_lines.append(f"reg {reg}{agestr}")
             elif c.get("reg_note"):
-                reg_lines.append(_esc(c["reg_note"]))
+                reg_lines.append(c["reg_note"])
             if c.get("ct_first_seen"):
                 # If there is no registration date, the CT first-live date carries the age.
-                reg_lines.append(_esc(f"first live (CT) {c['ct_first_seen']}"
-                                      + ("" if reg else agestr)))
+                reg_lines.append(f"first live (CT) {c['ct_first_seen']}"
+                                 + ("" if reg else agestr))
             if c.get("urlscan_first_seen"):
-                reg_lines.append(_esc(f"urlscan first seen {c['urlscan_first_seen']}"))
-            reg_html = "<br/>".join(reg_lines) or "n/a"
+                reg_lines.append(f"urlscan first seen {c['urlscan_first_seen']}")
+            reg_text = "\n".join(reg_lines) or "n/a"
             dom = _esc(c.get("domain"))
             if c.get("campaign_id"):
                 dom = f"<b>{dom}</b>"
             ev_parts = list(c.get("evidence") or [])
             if c.get("urlscan_result"):
                 ev_parts.append(f"urlscan result {c['urlscan_result']}")
-            rows.append([Paragraph(dom, st["cellw"]),
-                         Paragraph(_esc(c.get("source") or "dnstwist"), st["cellw"]),
-                         _verdict_para(c.get("verdict", "unrelated"), st),
-                         Paragraph(str(c.get("score", 0)), st["cell"]),
-                         Paragraph(reg_html, st["cellw"]),
-                         Paragraph(_esc("; ".join(ev_parts) or "n/a"), st["cellw"])])
+            rows.append([(c.get("domain") or "", dom), c.get("source") or "dnstwist",
+                         _verdict_cell(c.get("verdict", "unrelated")), str(c.get("score", 0)),
+                         reg_text, "; ".join(ev_parts) or "n/a"])
         if rows:
-            el.append(_data_table(hdr, rows, [34 * mm, 22 * mm, 22 * mm, 14 * mm, 28 * mm, 54 * mm], st))
+            el.append(fit_table([Col(t, kd, bold=(t == "Verdict")) for t, kd in zip(
+                hdr, ("any", "words", "keep", "keep", "words", "words"))], rows))
         else:
             el.append(Paragraph("No candidates found.", st["body"]))
 

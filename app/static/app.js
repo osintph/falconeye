@@ -6428,6 +6428,13 @@ function feVerdictBanner(st, verdict, reasoning) {
 // the line height follows it. Column widths are the caller's, or feFitColumns'.
 function feTable(st, cols, rows, opts) {
   const doc = st.doc;
+  // A cell may be an array: one value per line, each kept whole.
+  rows = rows.map(r => r.map(v => Array.isArray(v) ? (v.length ? v.join('\n') : '-') : v));
+  if (cols.some(c => c.width == null)) {
+    const fit = feFitColumns(st, cols, rows, opts);
+    cols = fit.cols;
+    opts = Object.assign({}, opts, { size: fit.size });
+  }
   const size = (opts && opts.size) || 9;
   const headSize = Math.min(8.5, size);
   const lineH = size * 4.4 / 9;
@@ -6465,11 +6472,15 @@ function feTable(st, cols, rows, opts) {
   st.y += 2;
 }
 
-/* Column widths from the content, so no value breaks in the middle (v3.42.2).
+/* Column widths from the content, so no value breaks in the middle (v3.42.2,
+ * every jsPDF table since v3.42.3: feTable calls this whenever a column has
+ * no fixed width).
  *
  * Each column has a kind:
- *   nowrap  every cell stays on one line (an address, "AS16276", "140.6 ms")
- *   words   cells wrap only at spaces, so the column is at least its longest word
+ *   nowrap  every line of a cell stays whole (an address, "AS16276", "140.6 ms",
+ *           a date, a hash); an array cell puts one value on each line
+ *   words   cells wrap only at spaces, so the column is at least its longest
+ *           word; a URL or a dotted hostname inside may wrap (feBreakable)
  *   any     cells may wrap anywhere (a long hostname); at least `min` mm
  * The header title is never split either. Space left over goes to the words
  * and any columns, up to their longest line, then to the last column. When the
@@ -6477,7 +6488,18 @@ function feTable(st, cols, rows, opts) {
  * by 0.5 pt to 6 pt; below that the columns are scaled to fit (a value may then
  * break, which only a cell over about 50 mm of unbroken text can cause).
  * Returns { cols (with width), size }. */
-const FE_FIT_PAD = 3.6;   // feTable wraps at width - 3; 0.6 mm more absorbs rounding
+const FE_FIT_PAD = 3.6;
+/* May this token wrap anywhere? A URL or a dotted hostname may; an IP address,
+ * a prefix and every other word may not. Same rule as breakable_token in
+ * app/pdf/report.py. */
+function feBreakable(tok) {
+  const t = String(tok).replace(/^[()[\]{},;:'"]+|[()[\]{},;:'"]+$/g, '');
+  if (!t) return false;
+  if (/^\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?$/.test(t)) return false;
+  if (/^[0-9a-fA-F:]+(\.\d{1,3}){0,3}(\/\d{1,3})?$/.test(t) && t.includes(':')) return false;
+  if (t.includes('://') || t.includes('/')) return true;
+  return t.includes('.') && /[A-Za-z]/.test(t) && t.length > 12;
+}   // feTable wraps at width - 3; 0.6 mm more absorbs rounding
 function feFitColumns(st, cols, rows, opts) {
   const doc = st.doc;
   let size = (opts && opts.size) || 9;
@@ -6491,10 +6513,13 @@ function feFitColumns(st, cols, rows, opts) {
     const head = doc.getTextWidth(c.title) + FE_FIT_PAD;
     let natural = head, longestWord = head;
     for (const r of rows) {
-      const v = String(r[i] == null ? '' : r[i]);
-      natural = Math.max(natural, measure(v, c, sz) + FE_FIT_PAD);
-      if (c.kind === 'words') {
-        for (const w of v.split(/\s+/)) if (w) longestWord = Math.max(longestWord, measure(w, c, sz) + FE_FIT_PAD);
+      for (const v of String(r[i] == null ? '' : r[i]).split('\n')) {
+        natural = Math.max(natural, measure(v, c, sz) + FE_FIT_PAD);
+        if (c.kind === 'words') {
+          for (const w of v.split(/\s+/)) {
+            if (w && !feBreakable(w)) longestWord = Math.max(longestWord, measure(w, c, sz) + FE_FIT_PAD);
+          }
+        }
       }
     }
     const min = c.kind === 'nowrap' ? natural
@@ -6513,12 +6538,17 @@ function feFitColumns(st, cols, rows, opts) {
     widths = widths.map(w => w * st.contentW / total);
   } else {
     let spare = st.contentW - total;
-    const want = p.map((x, i) => cols[i].kind === 'nowrap' ? 0 : x.natural - x.min);
-    const wanted = want.reduce((a, w) => a + w, 0);
-    if (wanted > 0) {
-      const share = Math.min(1, spare / wanted);
-      widths = widths.map((w, i) => w + want[i] * share);
-      spare -= wanted * share;
+    // Two rounds: every flexible column up to a comfortable 40 mm (or its
+    // natural width) first, so one long free-text column cannot starve the
+    // others; then what is left, in proportion. Same as fit_widths on the server.
+    for (const cap of [n => Math.min(n, 40), n => n]) {
+      const want = p.map((x, i) => cols[i].kind === 'nowrap' ? 0 : Math.max(0, cap(x.natural) - widths[i]));
+      const wanted = want.reduce((a, w) => a + w, 0);
+      if (wanted > 0 && spare > 0) {
+        const share = Math.min(1, spare / wanted);
+        widths = widths.map((w, i) => w + want[i] * share);
+        spare -= wanted * share;
+      }
     }
     widths[widths.length - 1] += spare;
   }
@@ -6726,7 +6756,7 @@ function feIpPortsTable(st, ports, shodan) {
   }
   const sorted = rows.slice().sort((a, b) => (a.port || 0) - (b.port || 0));
   feTable(st,
-    [{ title: 'PORT', width: 26, mono: true }, { title: 'SERVICE', width: 60 }, { title: 'SOURCE(S)', width: st.contentW - 86 }],
+    [{ title: 'PORT', kind: 'nowrap', mono: true }, { title: 'SERVICE', kind: 'words' }, { title: 'SOURCE(S)', kind: 'words' }],
     sorted.map(p => [String(p.port != null ? p.port : '-'), (p.service || '-'), (p.sources || []).join(', ')]));
 }
 
@@ -9865,7 +9895,7 @@ function rmPdfHopTable(st, data) {
     h.asn ? 'AS' + Number(h.asn) : '-',
     (h.annotations || []).join('; ') || '-',
   ]);
-  const fit = feFitColumns(st, [
+  const cols = [
     { title: 'Hop', kind: 'nowrap' },
     { title: 'IP', kind: 'nowrap', mono: true },
     { title: 'Hostname', kind: 'any', mono: true, min: 24 },
@@ -9875,8 +9905,9 @@ function rmPdfHopTable(st, data) {
     { title: 'Source', kind: 'words' },
     { title: 'ASN', kind: 'nowrap' },
     { title: 'Notes', kind: 'words' },
-  ], rows);
-  feTable(st, fit.cols, rows, { size: fit.size });
+  ];
+  const fit = feFitColumns(st, cols, rows);
+  feTable(st, cols, rows);
   return fit;
 }
 
@@ -10662,18 +10693,18 @@ function downloadAsmPdf(data) {
   feHeading(st, 'Findings');
   const frows = (data.findings || []).map(f => [f.severity, f.host || 'n/a', f.title, f.detail || 'n/a']);
   if (frows.length) {
-    feTable(st, [{ title: 'Severity', width: 22 }, { title: 'Host', width: 38, mono: true },
-      { title: 'Finding', width: 44 }, { title: 'Detail', width: 70 }], frows);
+    feTable(st, [{ title: 'Severity', kind: 'nowrap' }, { title: 'Host', kind: 'any', mono: true },
+      { title: 'Finding', kind: 'words' }, { title: 'Detail', kind: 'words' }], frows);
   } else { feText(st, 'No findings.'); }
   feHeading(st, 'Hosts');
   const hrows = (data.hosts || []).map(h => [h.host, h.kind,
-    (h.resolved_ips || []).join(' ') || 'n/a',
+    (h.resolved_ips || []).length ? h.resolved_ips : 'n/a',
     h.kind === 'own' ? ((h.ports || []).join(' ') || 'none') : 'not scanned',
     h.server || 'n/a']);
   if (hrows.length) {
-    feTable(st, [{ title: 'Host', width: 44, mono: true }, { title: 'Kind', width: 20 },
-      { title: 'IPs', width: 38, mono: true }, { title: 'Ports', width: 32, mono: true },
-      { title: 'Server', width: 30 }], hrows);
+    feTable(st, [{ title: 'Host', kind: 'any', mono: true }, { title: 'Kind', kind: 'nowrap' },
+      { title: 'IPs', kind: 'nowrap', mono: true }, { title: 'Ports', kind: 'words', mono: true },
+      { title: 'Server', kind: 'words' }], hrows);
   }
   feHeading(st, 'Sources');
   (s.attribution || []).forEach(a => feText(st, a, { size: 8, color: FE_PDF.muted }));

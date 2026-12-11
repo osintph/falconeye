@@ -1707,6 +1707,28 @@ sudo journalctl -u falconeye --since "1 day ago" | grep -c "RIPEstat .* retrying
 sudo journalctl -u falconeye --since "1 day ago" | grep "RIPEstat .* failed twice"
 ```
 
+### PDF tables (v3.42.3)
+
+Every table in every PDF FalconEye makes sizes its columns from the content, so
+an IP address (IPv4 or the full 39-character IPv6 form), a prefix, an AS number,
+a port, a short server name such as `cloudflare`, an RTT, a score, a count, a
+date or a status word never breaks inside itself. Free text wraps only at
+spaces; hostnames and URLs may wrap anywhere; a cell with several addresses has
+one per line. When the minimum widths do not fit, the type gets smaller (to 6 pt
+in the browser, 6 pt on the server) before anything breaks.
+
+| PDF | Made by | Tables |
+|---|---|---|
+| Attack Surface, Phishing Hunt | the server, ReportLab, `app/pdf/report.py` (`fit_table`) | source status, counts, hunt pipeline, campaign members, registrar groups, related outliers, brand abuse, findings, hosts, lookalike candidates |
+| IP Reputation, Route Map, Counterparty Check, Case File | the browser, jsPDF, `app/static/app.js` (`feTable` with `feFitColumns`) | open ports; hops; identity strings; entities and the evidence appendix |
+| Sock Puppet, Report Abuse, Ransomware Watch | the browser, jsPDF | none |
+
+If a report ever shows a value split across lines, the checks are:
+
+```bash
+pytest tests/unit/test_pdf_tables_server.py tests/unit/test_pdf_tables_browser.py tests/unit/test_routemap_pdf_table.py
+```
+
 ### RIPEstat identifier (v3.42.1)
 
 Every request FalconEye sends to the RIPEstat Data API carries

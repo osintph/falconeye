@@ -1221,12 +1221,12 @@ function feReportPdf(c) {
     for (const s of c.summary.sentences) feText(st, s.removed ? s.text : s.text + ' ' + s.cites.map(x => '[' + x + ']').join(' '), { size: 9.5, color: s.removed ? FE_PDF.muted : FE_PDF.ink, gapAfter: 0.5 });
   }
   feHeading(st, 'Findings by entity');
-  feTable(st, [{ title: 'Entity', width: 30 }, { title: 'Value', width: 100, mono: true }, { title: 'Pins', width: 44 }],
+  feTable(st, [{ title: 'Entity', kind: 'nowrap' }, { title: 'Value', kind: 'words', mono: true }, { title: 'Pins', kind: 'words' }],
     m.g.nodes.slice(0, 80).map(n => [n.kind, n.value, n.pins.join(', ')]));
   feHeading(st, 'Methodology');
   for (const [tab, srcs] of Object.entries(m.tabs)) feKeyVal(st, tab, Array.from(srcs).join(', '));
   feHeading(st, 'Evidence appendix');
-  feTable(st, [{ title: 'Pin', width: 12 }, { title: 'Tab / query', width: 62 }, { title: 'Pinned (UTC)', width: 36 }, { title: 'SHA-256', width: 64, mono: true }],
+  feTable(st, [{ title: 'Pin', kind: 'nowrap' }, { title: 'Tab / query', kind: 'words' }, { title: 'Pinned (UTC)', kind: 'nowrap' }, { title: 'SHA-256', kind: 'nowrap', mono: true }],
     c.pins.map(p => [p.id, (p.tab_label || p.tab) + (p.card ? ' / ' + p.card : '') + ': ' + p.query, p.pinned_at, p.sha256]));
   feHeading(st, 'Integrity');
   feKeyVal(st, 'Manifest SHA-256', m.manifestHash, { mono: true });

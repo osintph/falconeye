@@ -5,6 +5,58 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [3.42.3] - 2026-12-11
+
+No table in any FalconEye PDF breaks a value inside itself. No new setting,
+package or script step.
+
+### Fixed
+
+- **Every PDF table sizes its columns from the content.** v3.42.2 fixed only the
+  Route Map hop table; the Attack Surface report of 11 Dec 2026 still split
+  "cloudflare" into "cloudflar" / "e" on every host row and IPv6 addresses after
+  the third group. One rule now holds in every table: IP addresses (IPv4 and the
+  full IPv6 form), prefixes, AS numbers, ports, short server names, RTTs,
+  scores, counts, dates and status words never break; free text (evidence,
+  remediation, notes, places) wraps only at spaces; hostnames and URLs may wrap
+  anywhere; a cell with several addresses puts each on its own line. When the
+  minimum widths do not fit, the type steps down to 6 pt before any value
+  breaks. Spare width first brings every flexible column up to a comfortable
+  40 mm, so one long free-text column cannot squeeze the others.
+- **One helper per PDF library.** Server (ReportLab, Attack Surface and
+  Phishing Hunt): `fit_table` in `app/pdf/report.py`, used by all ten tables:
+  source status, counts, hunt pipeline, campaign members, registrar groups,
+  related outliers, brand abuse, findings, hosts, lookalike candidates. Browser
+  (jsPDF): `feTable` fits through `feFitColumns` whenever a column gives a kind
+  instead of a width, used by the IP Reputation open ports, Route Map hops,
+  Counterparty Check identity strings, and Case File entities and evidence
+  appendix tables, and by `downloadAsmPdf`, which the page no longer calls (the
+  tab's PDF comes from the server). The Sock Puppet, Report Abuse and Ransomware
+  Watch PDFs have no tables.
+
+### Page counts (worst-case fixtures, 3.42.2 to 3.42.3)
+
+- Attack Surface (50 hosts, five addresses each, three full-length IPv6): 10 to 6
+  pages; 170 split values to 0.
+- Phishing Hunt (40 candidates, a campaign, long evidence): 8 to 7; 48 to 0.
+- IP Reputation (40 ports): 3 to 2. Route Map (17 IPv6 hops): 1 to 1 (fixed in
+  3.42.2). Counterparty Check: 2 to 2. Case File (60 pins, IPv6, SHA-256): 5 to
+  4; 120 to 0. The unused browser Attack Surface PDF: 6 to 5; 100 to 0.
+
+### Tests
+
+- `tests/unit/test_pdf_tables_server.py` (11): both server reports rendered from
+  the fixtures; every table built is recorded and each cell's lines, as
+  ReportLab broke them, are read back; no protected value may be split. Fails
+  on 3.42.2 (3 tests: 170 and 48 split values, and the live report's values).
+- `tests/unit/test_pdf_tables_browser.py` (6) with `tests/unit/jsharness.py`:
+  each browser generator runs as shipped under Node with the vendored jsPDF on
+  its fixture, and every cell jsPDF wraps is checked the same way; no `feTable`
+  call passes a fixed width. Fails on 3.42.2 (3 tests).
+- Baselines: macOS 2667 passed, 13 skipped. Ubuntu 24.04 2652 passed, 28
+  skipped: the measured 3.42.0 figure plus the 47 tests added since, not
+  measured again on a VM.
+
 ## [3.42.2] - 2026-12-11
 
 Route Map PDF and PNG layout fixes, and the Attack Surface ASN context that

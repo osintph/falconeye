@@ -51,6 +51,7 @@ def _harness() -> str:
         _block("function feEnsure(st, h)"),
         _block("function feTable(st, cols, rows, opts)"),
         APP_JS[APP_JS.index("const FE_FIT_PAD"):APP_JS.index("\n", APP_JS.index("const FE_FIT_PAD"))],
+        _block("function feBreakable(tok)"),
         _block("function feFitColumns(st, cols, rows, opts)"),
         _block("function rmPdfHopTable(st, data)"),
     ]

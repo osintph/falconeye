@@ -323,7 +323,7 @@ function cpPdf(d) {
     feKeyVal(st, 'Parked', w.parked ? 'yes' : 'no'); feKeyVal(st, 'Hosting', (w.ip || '-') + (w.asn ? ', AS' + w.asn + ' ' + (w.asn_holder || '') : ''));
     feHeading(st, 'Identity strings');
     const ids = (c.identity || {}).items || [];
-    if (ids.length) feTable(st, [{ title: 'Type', width: 44 }, { title: 'Value', width: 70 }, { title: 'Found on', width: 60 }], ids.map(i => [CP_ID_LABELS[i.type] || i.type, i.value, i.source]));
+    if (ids.length) feTable(st, [{ title: 'Type', kind: 'words' }, { title: 'Value', kind: 'words' }, { title: 'Found on', kind: 'words' }], ids.map(i => [CP_ID_LABELS[i.type] || i.type, i.value, i.source]));
     else feText(st, 'None found.', { size: 9.5 });
     const col = c.collision || {};
     feHeading(st, 'Identity collision');
